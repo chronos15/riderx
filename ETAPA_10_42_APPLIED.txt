@@ -1,5 +1,0 @@
-RiderX Etapa 10.42 — Release Candidate RC1
-Aplicada sobre: Hotfix 10.41.0 Security Hardening Compatible
-Escopo: toolchain, versões, NDK, preflight de ambiente, quality gates, CI, build e documentação.
-Código funcional: preservado e protegido por baseline SHA-256.
-Status local: validação estrutural disponível; lockfiles/builds reais precisam ser gerados em ambiente com Flutter e registries públicos.

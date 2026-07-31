@@ -1,4 +1,0 @@
-RiderX Hotfix 10.40.18 aplicado.
-Cliente 1.0.29+44.
-Motorista 1.0.31+47.
-Busca, chamada e corrida com cards clean/glass e detalhes pelo botão de reticências.

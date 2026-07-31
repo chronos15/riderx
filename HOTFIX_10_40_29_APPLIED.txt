@@ -1,9 +1,0 @@
-RiderX Hotfix 10.40.29 — Native Navigation Final Architecture
-Data: 2026-07-28
-
-Escopo: navegação do driver_app.
-Fonte oficial em Active Guidance: Mapbox enhancedLocation + RouteProgress.
-NDK preservado: 28.2.13676358.
-
-Execute:
-powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_40_29_native_navigation.ps1 -Action validate

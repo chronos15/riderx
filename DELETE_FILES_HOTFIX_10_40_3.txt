@@ -1,7 +1,0 @@
-Remover, caso existam após aplicação do patch por sobreposição:
-
-apps/driver_app/android/app/src/main/kotlin/com/example/uber_driver_app/
-apps/driver_app/android/app/src/main/kotlin/io/ridex/uber_driver_app/
-apps/driver_app/android/app/src/main/kotlin/com/insiders/ridexdriver/
-
-O build.gradle.kts e o script do hotfix também removem essas pastas automaticamente.

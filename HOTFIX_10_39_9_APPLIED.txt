@@ -1,3 +1,0 @@
-Rider X - Hotfix 10.39.9 aplicado
-Base: Hotfix 10.39.8
-Escopo: restauracao do fluxo nativo e estabilidade da navegacao ativa Mapbox Android

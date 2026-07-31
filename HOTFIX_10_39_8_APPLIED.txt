@@ -1,3 +1,0 @@
-Rider X - Hotfix 10.39.8 aplicado
-Base: Hotfix 10.39.7
-Escopo: Mapbox Navigation Android - Free Drive e navegacao ativa

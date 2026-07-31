@@ -1,6 +1,0 @@
-Antes de compilar, remova estes caminhos caso existam:
-apps/driver_app/android/app/src/main/kotlin/com/example/uber_driver_app/
-apps/driver_app/android/app/src/main/kotlin/io/ridex/uber_driver_app/
-apps/driver_app/android/app/src/main/kotlin/com/insiders/ridexdriver/
-
-O script scripts/run_hotfix_10_40_2_ride_call_notification.ps1 e o Gradle fazem essa limpeza automaticamente.

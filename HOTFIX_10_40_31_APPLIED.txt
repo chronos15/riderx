@@ -1,4 +1,0 @@
-RiderX Hotfix 10.40.31
-Mapbox Navigation SDK 3.27.0 official flow
-Rastro RiderX removido por solicitação
-Gerado em 2026-07-29

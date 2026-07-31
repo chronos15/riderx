@@ -1,5 +1,0 @@
-RiderX Hotfix 10.39.10 aplicado.
-
-Correção principal: navegação da corrida no mapa Flutter realmente exibido pelo app motorista.
-Versão driver_app: 1.0.13+28
-Base: Hotfix 10.39.9

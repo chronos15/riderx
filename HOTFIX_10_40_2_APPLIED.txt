@@ -1,6 +1,0 @@
-RiderX Hotfix 10.40.2 aplicado.
-- Chamada do motorista como notificação Android heads-up nativa.
-- Ações Aceitar e Recusar integradas ao fluxo seguro da corrida.
-- Activities antigas removidas/excluídas automaticamente.
-- MainActivity consolidada e bridge de notificação adicionada.
-- Motorista 1.0.18+34.

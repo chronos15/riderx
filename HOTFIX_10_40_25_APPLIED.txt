@@ -1,2 +1,0 @@
-RiderX Hotfix 10.40.25 aplicado.
-Controles de navegação com auto-fade, alinhamento superior fixo, paleta única no Live Nav., puck 3D orientado e reroute local por corredor/GPS bruto.

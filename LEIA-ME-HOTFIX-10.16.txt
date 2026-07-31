@@ -1,8 +1,0 @@
-RIDER X — HOTFIX 10.16
-
-1. Leia README_HOTFIX_ETAPA_10_16_DOCUMENTO_PIX_GOOGLE_PAY.md.
-2. Execute scripts\deploy_hotfix_10_16.ps1.
-3. O db push é obrigatório nesta versão.
-4. STRIPE_SECRET_KEY e STRIPE_WEBHOOK_SECRET são necessários somente para Google Pay em cartões online.
-5. A abertura do Pix na Carteira do Google não usa Stripe.
-6. Recompile e reinstale o app Cliente.

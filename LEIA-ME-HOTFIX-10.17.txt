@@ -1,9 +1,0 @@
-RIDER X - HOTFIX 10.17
-
-1. Leia README_HOTFIX_ETAPA_10_17_ESTABILIDADE_CARTEIRA_STRIPE_PAYMENT_SHEET.md
-2. Configure STRIPE_PUBLISHABLE_KEY e confira os demais secrets Stripe.
-3. Configure o webhook com eventos payment_intent.*.
-4. Execute scripts/deploy_hotfix_10_17.ps1.
-5. Rode flutter clean, flutter pub get e reinstale o app Cliente.
-
-Nao ha migration nova no 10.17.

@@ -1,3 +1,0 @@
-RiderX Etapa 10.42 RC1.1
-Correção do gerador de lockfiles e resolução do Java 21.
-Escopo funcional preservado integralmente.

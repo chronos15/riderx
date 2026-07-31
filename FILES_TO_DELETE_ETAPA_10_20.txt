@@ -1,4 +1,0 @@
-apps/client_app/lib/views/home/transparent_card_page.dart
-supabase/functions/_shared/mercado_pago.ts
-supabase/functions/payment_webhook/index.ts
-supabase/functions/stripe_payment_return/index.ts

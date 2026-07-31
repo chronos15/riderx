@@ -1,4 +1,0 @@
-RiderX Hotfix 10.40.4 aplicado.
-Correção: Firebase Messaging Android declarado explicitamente no classpath nativo.
-Base: Hotfix 10.40.3.
-Motorista: 1.0.20+36.
