@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="rider_x_notification_text">#111827</color>
-    <color name="rider_x_notification_muted">#64748B</color>
-    <color name="rider_x_notification_blue">#2F6BFF</color>
-    <color name="rider_x_notification_track">#DCE5F6</color>
-    <color name="rider_x_notification_success">#15803D</color>
-</resources>
