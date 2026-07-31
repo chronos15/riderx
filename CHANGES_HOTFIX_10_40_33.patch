@@ -1,0 +1,995 @@
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/MainActivity.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/MainActivity.kt
+@@ -90,6 +90,22 @@
+                         RiderXRideOfferNotification.cancel(this@MainActivity, offerId)
+                         result.success(true)
+                     }
++                    "showOfferInFreeDrive" -> {
++                        val data = (call.arguments as? Map<*, *>)
++                            ?.entries
++                            ?.mapNotNull { (key, value) ->
++                                val normalizedKey = key?.toString()?.trim().orEmpty()
++                                if (normalizedKey.isEmpty() || value == null) null
++                                else normalizedKey to value.toString()
++                            }
++                            ?.toMap()
++                            .orEmpty()
++                        RiderXRideOfferNotification.showInForegroundFreeDrive(
++                            this@MainActivity,
++                            data,
++                        )
++                        result.success(true)
++                    }
+                     else -> result.notImplemented()
+                 }
+             }
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
+@@ -245,6 +245,9 @@
+     private var originLayerGeneration = 0
+     private var destinationManager: PointAnnotationManager? = null
+     private var cameraDetachedByGesture = false
++    private var navigationCameraState = NavigationCameraState.IDLE
++    private var followingRecoveryScheduled = false
++    private var lastFollowingRecoveryAtMillis = 0L
+     private var tripSessionLeased = false
+     private var latestEnhancedLocation: Location? = null
+     private var lastPresentedTimestampMillis: Long = 0L
+@@ -351,6 +354,8 @@
+             if (!firstEnhancedLocationReceived) {
+                 firstEnhancedLocationReceived = true
+                 applyCameraMode(animate = false)
++            } else {
++                ensureFollowingCamera()
+             }
+ 
+             ensureNativeRoute(reason = "initial")
+@@ -607,6 +612,10 @@
+ 
+         viewportDataSource.onRouteProgressChanged(routeProgress)
+         viewportDataSource.evaluate()
++        // Alguns aparelhos transitam a NavigationCamera para IDLE/OVERVIEW ao
++        // recalcular o framing perto de uma manobra. Enquanto o motorista não
++        // moveu o mapa manualmente, o modo navegação deve permanecer FOLLOWING.
++        ensureFollowingCamera()
+ 
+         officialRouteRenderer.updateWithRouteProgress(routeProgress)
+         latestEnhancedLocation?.let { location ->
+@@ -797,9 +806,8 @@
+         )
+         navigationCamera.registerNavigationCameraStateChangeObserver { state ->
+             if (disposed) return@registerNavigationCameraStateChangeObserver
+-            if (!cameraDetachedByGesture && state == NavigationCameraState.IDLE && followVehicle) {
+-                applyCameraMode(animate = true)
+-            }
++            navigationCameraState = state
++            ensureFollowingCamera()
+         }
+ 
+         applyLocationPuck()
+@@ -1079,6 +1087,32 @@
+             (horizontal + 10.0) * density,
+         )
+         viewportDataSource.evaluate()
++    }
++
++    private fun ensureFollowingCamera() {
++        if (disposed || !mapConfigured || !firstEnhancedLocationReceived) return
++        if (!followVehicle || cameraDetachedByGesture) return
++        if (navigationCameraState == NavigationCameraState.FOLLOWING ||
++            navigationCameraState == NavigationCameraState.TRANSITION_TO_FOLLOWING
++        ) {
++            return
++        }
++        if (followingRecoveryScheduled) return
++
++        val now = SystemClock.elapsedRealtime()
++        val delay = (220L - (now - lastFollowingRecoveryAtMillis)).coerceAtLeast(40L)
++        followingRecoveryScheduled = true
++        mapView.postDelayed({
++            followingRecoveryScheduled = false
++            if (disposed || !followVehicle || cameraDetachedByGesture) return@postDelayed
++            if (navigationCameraState == NavigationCameraState.FOLLOWING ||
++                navigationCameraState == NavigationCameraState.TRANSITION_TO_FOLLOWING
++            ) {
++                return@postDelayed
++            }
++            lastFollowingRecoveryAtMillis = SystemClock.elapsedRealtime()
++            applyCameraMode(animate = false)
++        }, delay)
+     }
+ 
+     private fun applyCameraMode(animate: Boolean) {
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
+@@ -3,17 +3,25 @@
+ import android.Manifest
+ import android.annotation.SuppressLint
+ import android.app.Activity
++import android.content.BroadcastReceiver
++import android.content.Context
+ import android.content.Intent
++import android.content.IntentFilter
+ import android.content.pm.PackageManager
+ import android.content.res.ColorStateList
+ import android.content.res.Configuration
+ import android.graphics.Color
+ import android.graphics.drawable.GradientDrawable
++import android.location.LocationManager
+ import android.os.Build
+ import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.provider.Settings
+ import android.util.Log
+ import android.view.View
+ import android.view.WindowManager
++import androidx.appcompat.app.AlertDialog
+ import androidx.appcompat.app.AppCompatDelegate
+ import androidx.activity.addCallback
+ import androidx.activity.result.contract.ActivityResultContracts
+@@ -73,15 +81,35 @@
+     private var firstEnhancedLocationReceived = false
+     private var tripSessionStarted = false
+     private var initialOrigin: Point? = null
++    private var rideOfferReceiverRegistered = false
++    private var permissionRequestInFlight = false
++    private var rideOfferDialog: AlertDialog? = null
++    private var visibleRideOfferId: String? = null
++    private var locationServicesDialog: AlertDialog? = null
++    private val mainHandler = Handler(Looper.getMainLooper())
++    private var rideOfferTimeout: Runnable? = null
++
++    private val rideOfferReceiver = object : BroadcastReceiver() {
++        override fun onReceive(context: Context?, intent: Intent?) {
++            if (intent?.action != RiderXRideOfferNotification.ACTION_FREE_DRIVE_RIDE_OFFER) return
++            val data = buildMap<String, String> {
++                intent.extras?.keySet()?.forEach { key ->
++                    intent.extras?.get(key)?.toString()?.let { value -> put(key, value) }
++                }
++            }
++            showRideOfferOverFreeDrive(data)
++        }
++    }
+ 
+     private val locationPermissionLauncher = registerForActivityResult(
+         ActivityResultContracts.RequestMultiplePermissions()
+     ) { result ->
++        permissionRequestInFlight = false
+         val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+             result[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+             hasLocationPermission()
+         if (granted) {
+-            startTripSession()
++            ensureLocationServicesOrBlock()
+         } else {
+             binding.statusText.text = getString(R.string.native_navigation_permission_error)
+         }
+@@ -123,7 +151,7 @@
+             @SuppressLint("MissingPermission")
+             override fun onAttached(mapboxNavigation: MapboxNavigation) {
+                 mapboxNavigation.registerLocationObserver(locationObserver)
+-                if (hasLocationPermission()) startTripSession()
++                if (hasLocationPermission()) ensureLocationServicesOrBlock()
+             }
+ 
+             override fun onDetached(mapboxNavigation: MapboxNavigation) {
+@@ -160,7 +188,7 @@
+             applyChromeTheme()
+             configureMap()
+             configureInteractions()
+-            requestRuntimePermissions()
++            ensureLocationServicesOrBlock()
+ 
+             onBackPressedDispatcher.addCallback(this) {
+                 closeFreeDrive("system_back")
+@@ -360,11 +388,63 @@
+             setStroke(resources.displayMetrics.density.coerceAtLeast(1f).toInt(), borderColor)
+         }
+ 
++    private fun ensureLocationServicesOrBlock() {
++        if (!isLocationServiceEnabled()) {
++            if (tripSessionStarted) {
++                runCatching { mapboxNavigation.stopTripSession() }
++                tripSessionStarted = false
++            }
++            if (::binding.isInitialized) {
++                binding.statusText.text = "Ative a localização para continuar"
++            }
++            showLocationServicesRequiredDialog()
++            return
++        }
++
++        locationServicesDialog?.dismiss()
++        locationServicesDialog = null
++        requestRuntimePermissions()
++    }
++
++    private fun isLocationServiceEnabled(): Boolean {
++        val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
++        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
++            manager.isLocationEnabled
++        } else {
++            runCatching {
++                manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
++                    manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
++            }.getOrDefault(false)
++        }
++    }
++
++    private fun showLocationServicesRequiredDialog() {
++        if (isFinishing || isDestroyed || locationServicesDialog?.isShowing == true) return
++        locationServicesDialog = AlertDialog.Builder(this)
++            .setTitle("Localização obrigatória")
++            .setMessage(
++                "O Free Drive e as chamadas dependem do GPS ativo. " +
++                    "A tela permanecerá bloqueada até a localização do aparelho ser ligada."
++            )
++            .setCancelable(false)
++            .setPositiveButton("Ativar localização") { _, _ ->
++                startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
++            }
++            .create()
++            .also { it.show() }
++    }
++
+     private fun requestRuntimePermissions() {
++        if (!isLocationServiceEnabled()) {
++            showLocationServicesRequiredDialog()
++            return
++        }
+         if (hasLocationPermission()) {
+             startTripSession()
+             return
+         }
++        if (permissionRequestInFlight) return
++        permissionRequestInFlight = true
+         val permissions = mutableListOf(
+             Manifest.permission.ACCESS_FINE_LOCATION,
+             Manifest.permission.ACCESS_COARSE_LOCATION,
+@@ -383,7 +463,7 @@
+ 
+     @SuppressLint("MissingPermission")
+     private fun startTripSession() {
+-        if (!hasLocationPermission() || tripSessionStarted) return
++        if (!hasLocationPermission() || !isLocationServiceEnabled() || tripSessionStarted) return
+         runCatching {
+             mapboxNavigation.startTripSession()
+         }.onSuccess {
+@@ -396,6 +476,108 @@
+         }
+     }
+ 
++    private fun showRideOfferOverFreeDrive(data: Map<String, String>) {
++        val offerId = data["ride_offer_id"]?.trim().orEmpty()
++        if (offerId.isEmpty() || isFinishing || isDestroyed) return
++        if (visibleRideOfferId == offerId && rideOfferDialog?.isShowing == true) return
++
++        rideOfferTimeout?.let(mainHandler::removeCallbacks)
++        rideOfferDialog?.dismiss()
++        visibleRideOfferId = offerId
++
++        val pickup = data["pickup_address"]?.takeIf { it.isNotBlank() }
++        val destination = data["destination_address"]?.takeIf { it.isNotBlank() }
++        val price = data["estimated_price"]?.toDoubleOrNull()
++        val distance = data["distance_to_pickup_km"]?.toDoubleOrNull()
++        val message = buildString {
++            if (price != null) {
++                append("R$ ")
++                append(String.format(java.util.Locale("pt", "BR"), "%.2f", price))
++            }
++            if (distance != null) {
++                if (isNotEmpty()) append(" • ")
++                append(String.format(java.util.Locale("pt", "BR"), "%.1f km até o embarque", distance))
++            }
++            if (!pickup.isNullOrBlank()) {
++                if (isNotEmpty()) append("\n\n")
++                append("Embarque: ").append(pickup)
++            }
++            if (!destination.isNullOrBlank()) {
++                if (isNotEmpty()) append("\n")
++                append("Destino: ").append(destination)
++            }
++            if (isEmpty()) append(data["body"] ?: "Nova corrida próxima.")
++        }
++
++        rideOfferDialog = AlertDialog.Builder(this)
++            .setTitle(data["title"]?.takeIf { it.isNotBlank() } ?: "Nova corrida próxima")
++            .setMessage(message)
++            .setCancelable(false)
++            .setNegativeButton("Recusar") { _, _ ->
++                forwardRideOfferToFlutter(data, RiderXRideOfferNotification.ACTION_REJECT)
++            }
++            .setNeutralButton("Ver rota") { _, _ ->
++                forwardRideOfferToFlutter(data, RiderXRideOfferNotification.ACTION_OPEN)
++            }
++            .setPositiveButton("Aceitar") { _, _ ->
++                forwardRideOfferToFlutter(data, RiderXRideOfferNotification.ACTION_ACCEPT)
++            }
++            .create()
++            .also { dialog ->
++                dialog.setOnDismissListener {
++                    rideOfferTimeout?.let(mainHandler::removeCallbacks)
++                    rideOfferTimeout = null
++                    if (rideOfferDialog === dialog) {
++                        rideOfferDialog = null
++                        visibleRideOfferId = null
++                    }
++                }
++                dialog.show()
++            }
++
++        val durationMillis = (data["visible_duration_seconds"]
++            ?.toLongOrNull()
++            ?.coerceIn(5L, 120L)
++            ?: 15L) * 1_000L
++        rideOfferTimeout = Runnable {
++            rideOfferDialog?.dismiss()
++            rideOfferDialog = null
++            visibleRideOfferId = null
++        }.also { mainHandler.postDelayed(it, durationMillis) }
++    }
++
++    private fun forwardRideOfferToFlutter(data: Map<String, String>, action: String) {
++        val offerId = data["ride_offer_id"]?.trim().orEmpty()
++        if (offerId.isEmpty()) return
++        visibleRideOfferId = null
++        val requestId = data["ride_request_id"]?.trim().orEmpty()
++        val notificationId = RiderXRideOfferNotification.notificationId(offerId)
++        RiderXRideOfferNotification.cancel(this, offerId)
++
++        runCatching { mapboxNavigation.stopTripSession() }
++        tripSessionStarted = false
++        setResult(
++            Activity.RESULT_OK,
++            Intent().putExtra(
++                RiderXNavigationActivity.EXTRA_RESULT_REASON,
++                "ride_offer_$action",
++            ),
++        )
++
++        val mainIntent = Intent(this, MainActivity::class.java).apply {
++            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
++                Intent.FLAG_ACTIVITY_SINGLE_TOP or
++                Intent.FLAG_ACTIVITY_CLEAR_TOP
++            putExtra(RiderXRideOfferNotification.EXTRA_IS_RIDE_OFFER, true)
++            putExtra(RiderXRideOfferNotification.EXTRA_RIDE_OFFER_ID, offerId)
++            putExtra(RiderXRideOfferNotification.EXTRA_RIDE_REQUEST_ID, requestId)
++            putExtra(RiderXRideOfferNotification.EXTRA_ACTION, action)
++            putExtra(RiderXRideOfferNotification.EXTRA_NOTIFICATION_ID, notificationId)
++        }
++        startActivity(mainIntent)
++        finish()
++    }
++
+     private fun closeFreeDrive(reason: String) {
+         runCatching {
+             mapboxNavigation.stopTripSession()
+@@ -408,6 +590,38 @@
+         finish()
+     }
+ 
++    override fun onStart() {
++        super.onStart()
++        if (!rideOfferReceiverRegistered) {
++            val filter = IntentFilter(RiderXRideOfferNotification.ACTION_FREE_DRIVE_RIDE_OFFER)
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++                registerReceiver(rideOfferReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
++            } else {
++                @Suppress("DEPRECATION")
++                registerReceiver(rideOfferReceiver, filter)
++            }
++            rideOfferReceiverRegistered = true
++        }
++    }
++
++    override fun onStop() {
++        if (rideOfferReceiverRegistered) {
++            runCatching { unregisterReceiver(rideOfferReceiver) }
++            rideOfferReceiverRegistered = false
++        }
++        super.onStop()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        if (::binding.isInitialized) ensureLocationServicesOrBlock()
++    }
++
++    override fun onWindowFocusChanged(hasFocus: Boolean) {
++        super.onWindowFocusChanged(hasFocus)
++        if (hasFocus && ::binding.isInitialized) ensureLocationServicesOrBlock()
++    }
++
+     override fun onPostResume() {
+         super.onPostResume()
+         if (::binding.isInitialized) {
+@@ -416,6 +630,13 @@
+     }
+ 
+     override fun onDestroy() {
++        rideOfferTimeout?.let(mainHandler::removeCallbacks)
++        rideOfferTimeout = null
++        rideOfferDialog?.dismiss()
++        rideOfferDialog = null
++        visibleRideOfferId = null
++        locationServicesDialog?.dismiss()
++        locationServicesDialog = null
+         if (::buildings3DController.isInitialized) buildings3DController.detach()
+         if (isFinishing && tripSessionStarted) {
+             runCatching { mapboxNavigation.stopTripSession() }
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt
+@@ -3,8 +3,10 @@
+ import android.content.Context
+ import android.graphics.Color
+ import com.mapbox.geojson.Point
++import com.mapbox.maps.LayerPosition
+ import com.mapbox.maps.MapView
+ import com.mapbox.maps.Style
++import com.mapbox.maps.plugin.locationcomponent.LocationComponentConstants
+ import com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener
+ import com.mapbox.maps.plugin.locationcomponent.location
+ import com.mapbox.navigation.base.ExperimentalPreviewMapboxNavigationAPI
+@@ -75,7 +77,7 @@
+         routeLineView?.cancel()
+         routeLineView = MapboxRouteLineView(
+             MapboxRouteLineViewOptions.Builder(mapView.context)
+-                .routeLineBelowLayerId("road-label")
++                .routeLineBelowLayerId(LocationComponentConstants.LOCATION_INDICATOR_LAYER)
+                 .routeLineColorResources(routeColors(darkTheme))
+                 .lineDepthOcclusionFactor(0.0)
+                 .displaySoftGradientForTraffic(false)
+@@ -83,6 +85,7 @@
+         ).also { view ->
+             view.initializeLayers(style)
+             view.hideTraffic(style)
++            keepRouteLayersBelowPuck(style)
+         }
+         renderedSignature = null
+     }
+@@ -105,6 +108,7 @@
+             if (disposed || revision != renderRevision || boundStyle !== style) return@setNavigationRoutes
+             view.renderRouteDrawData(style, drawData)
+             view.hideTraffic(style)
++            keepRouteLayersBelowPuck(style)
+             renderedSignature = signature
+             onRouteLineUpdateMeasured(System.nanoTime() - startedNanos)
+         }
+@@ -174,6 +178,40 @@
+         boundStyle = null
+     }
+ 
++    private fun keepRouteLayersBelowPuck(style: Style, attempt: Int = 0) {
++        if (disposed || boundStyle !== style) return
++        val puckLayerId = LocationComponentConstants.LOCATION_INDICATOR_LAYER
++        val routeLayerIds = style.styleLayers
++            .map { it.id }
++            .filter { id ->
++                val normalized = id.lowercase()
++                normalized.contains("mapbox-navigation-route") ||
++                    normalized.contains("navigation-route-line")
++            }
++
++        if (style.styleLayerExists(puckLayerId) && routeLayerIds.isNotEmpty()) {
++            routeLayerIds.forEach { layerId ->
++                runCatching {
++                    mapView.mapboxMap.moveStyleLayer(
++                        layerId,
++                        LayerPosition(null, puckLayerId, null),
++                    )
++                }
++            }
++            return
++        }
++
++        // O Location Component e as camadas oficiais da RouteLine podem surgir
++        // alguns frames depois do callback de estilo. Reforça a ordem sem
++        // recriar a rota ou interromper o progresso da navegação.
++        if (attempt < 15) {
++            mapView.postDelayed(
++                { keepRouteLayersBelowPuck(style, attempt + 1) },
++                40L,
++            )
++        }
++    }
++
+     private fun routeSignature(routes: List<NavigationRoute>): String = routes.joinToString("|") { route ->
+         val geometry = route.directionsRoute.geometry().orEmpty()
+         "${route.id}:${geometry.length}:${geometry.hashCode()}"
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXRideOfferNotification.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXRideOfferNotification.kt
+@@ -24,6 +24,8 @@
+     const val EXTRA_RIDE_REQUEST_ID = "riderx_ride_request_id"
+     const val EXTRA_ACTION = "riderx_notification_action"
+     const val EXTRA_NOTIFICATION_ID = "riderx_notification_id"
++    const val ACTION_FREE_DRIVE_RIDE_OFFER =
++        "com.insiders.riderxdriver.action.FREE_DRIVE_RIDE_OFFER"
+ 
+     fun notificationId(offerId: String): Int = offerId.hashCode() and 0x7fffffff
+ 
+@@ -115,11 +117,28 @@
+             .addAction(0, "Aceitar", acceptIntent)
+             .build()
+ 
++        // O Free Drive é uma Activity Android separada e fica acima do Flutter.
++        // O broadcast restrito ao pacote permite que ela mostre a chamada sobre
++        // o mapa, sem depender do heads-up do fabricante do aparelho.
++        showInForegroundFreeDrive(context, data)
++
+         try {
+             NotificationManagerCompat.from(context).notify(notificationId, notification)
+         } catch (_: SecurityException) {
+-            // Android 13+: o usuário ainda não concedeu POST_NOTIFICATIONS.
++            // Android 13+: mesmo sem POST_NOTIFICATIONS, a oferta continua
++            // aparecendo dentro do Free Drive enquanto ele estiver visível.
+         }
++    }
++
++    fun showInForegroundFreeDrive(
++        context: Context,
++        data: Map<String, String>,
++    ) {
++        val intent = Intent(ACTION_FREE_DRIVE_RIDE_OFFER).apply {
++            setPackage(context.packageName)
++            data.forEach { (key, value) -> putExtra(key, value) }
++        }
++        context.sendBroadcast(intent)
+     }
+ 
+     fun cancel(context: Context, offerId: String) {
+--- a/apps/driver_app/lib/app.dart
++++ b/apps/driver_app/lib/app.dart
+@@ -1,6 +1,9 @@
+ import 'dart:async';
++
+ import 'package:flutter/material.dart';
++import 'package:geolocator/geolocator.dart';
+ import 'package:provider/provider.dart';
++
+ import 'controllers/driver_controller.dart';
+ import 'controllers/theme_controller.dart';
+ import 'core/theme/app_theme.dart';
+@@ -11,34 +14,128 @@
+ 
+ class DriverApp extends StatefulWidget {
+   const DriverApp({super.key});
+-  @override State<DriverApp> createState() => _DriverAppState();
++
++  @override
++  State<DriverApp> createState() => _DriverAppState();
+ }
+ 
+-class _DriverAppState extends State<DriverApp> {
++class _DriverAppState extends State<DriverApp>
++    with WidgetsBindingObserver {
+   final _navigatorKey = GlobalKey<NavigatorState>();
+   StreamSubscription<Map<String, dynamic>>? _notificationSubscription;
+   StreamSubscription<dynamic>? _authSubscription;
++  StreamSubscription<ServiceStatus>? _locationStatusSubscription;
+   Map<String, dynamic>? _pendingNotificationData;
+   final Set<String> _handledNotificationActions = <String>{};
+ 
++  bool _locationCheckInFlight = false;
++  bool _locationActionInFlight = false;
++  bool _locationChecking = true;
++  bool _locationServiceEnabled = false;
++  LocationPermission _locationPermission = LocationPermission.denied;
++
++  bool get _locationPermissionGranted =>
++      _locationPermission == LocationPermission.always ||
++      _locationPermission == LocationPermission.whileInUse;
++
++  bool get _locationRequirementSatisfied =>
++      !_locationChecking &&
++      _locationServiceEnabled &&
++      _locationPermissionGranted;
++
+   @override
+   void initState() {
+     super.initState();
+-    _notificationSubscription = NotificationService.instance.openedNotifications.listen(_openDriverHome);
+-    _authSubscription = SupabaseService.client.auth.onAuthStateChange.listen((state) {
++    WidgetsBinding.instance.addObserver(this);
++
++    _notificationSubscription =
++        NotificationService.instance.openedNotifications.listen(_openDriverHome);
++    _authSubscription =
++        SupabaseService.client.auth.onAuthStateChange.listen((state) {
+       if (SupabaseService.client.auth.currentUser == null) return;
+       final pending = _pendingNotificationData;
+-      _pendingNotificationData = null;
++      if (pending != null && _locationRequirementSatisfied) {
++        _pendingNotificationData = null;
++        unawaited(_openDriverHome(pending));
++      }
++    });
++    _locationStatusSubscription =
++        Geolocator.getServiceStatusStream().listen((_) {
++      unawaited(_refreshLocationRequirement());
++    });
++
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      unawaited(_refreshLocationRequirement(requestPermission: true));
++      final pending = NotificationService.instance.takePendingOpen();
+       if (pending != null) unawaited(_openDriverHome(pending));
+     });
+-    WidgetsBinding.instance.addPostFrameCallback((_) {
+-      final pending = NotificationService.instance.takePendingOpen();
+-      if (pending != null) _openDriverHome(pending);
+-    });
++  }
++
++  Future<void> _refreshLocationRequirement({
++    bool requestPermission = false,
++  }) async {
++    if (_locationCheckInFlight) return;
++    _locationCheckInFlight = true;
++    final wasReady = _locationRequirementSatisfied;
++
++    try {
++      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
++      var permission = await Geolocator.checkPermission();
++      if (serviceEnabled &&
++          requestPermission &&
++          permission == LocationPermission.denied) {
++        permission = await Geolocator.requestPermission();
++      }
++
++      if (!mounted) return;
++      setState(() {
++        _locationServiceEnabled = serviceEnabled;
++        _locationPermission = permission;
++        _locationChecking = false;
++      });
++
++      if (!wasReady && _locationRequirementSatisfied) {
++        WidgetsBinding.instance.addPostFrameCallback((_) {
++          if (!mounted) return;
++          final pending = _pendingNotificationData ??
++              NotificationService.instance.takePendingOpen();
++          _pendingNotificationData = null;
++          if (pending != null) unawaited(_openDriverHome(pending));
++        });
++      }
++    } catch (_) {
++      if (!mounted) return;
++      setState(() {
++        _locationChecking = false;
++        _locationServiceEnabled = false;
++      });
++    } finally {
++      _locationCheckInFlight = false;
++    }
++  }
++
++  Future<void> _handleLocationRequirementAction() async {
++    if (_locationActionInFlight) return;
++    setState(() => _locationActionInFlight = true);
++    try {
++      if (!_locationServiceEnabled) {
++        await Geolocator.openLocationSettings();
++      } else if (_locationPermission == LocationPermission.deniedForever) {
++        await Geolocator.openAppSettings();
++      } else if (!_locationPermissionGranted) {
++        await _refreshLocationRequirement(requestPermission: true);
++      }
++    } finally {
++      if (mounted) {
++        setState(() => _locationActionInFlight = false);
++        await _refreshLocationRequirement();
++      }
++    }
+   }
+ 
+   Future<void> _openDriverHome(Map<String, dynamic> data) async {
+-    if (SupabaseService.client.auth.currentUser == null) {
++    if (!_locationRequirementSatisfied ||
++        SupabaseService.client.auth.currentUser == null) {
+       _pendingNotificationData = Map<String, dynamic>.from(data);
+       return;
+     }
+@@ -63,6 +160,7 @@
+     final navigatorContext = _navigatorKey.currentContext;
+     if (navigatorContext == null || !mounted) {
+       _handledNotificationActions.remove(actionKey);
++      _pendingNotificationData = Map<String, dynamic>.from(data);
+       return;
+     }
+ 
+@@ -83,20 +181,200 @@
+   }
+ 
+   @override
++  void didChangeAppLifecycleState(AppLifecycleState state) {
++    if (state == AppLifecycleState.resumed) {
++      unawaited(_refreshLocationRequirement());
++    }
++  }
++
++  @override
+   void dispose() {
++    WidgetsBinding.instance.removeObserver(this);
+     _notificationSubscription?.cancel();
+     _authSubscription?.cancel();
++    _locationStatusSubscription?.cancel();
+     super.dispose();
+   }
+ 
+   @override
+-  Widget build(BuildContext context) => MaterialApp(
+-    navigatorKey: _navigatorKey,
+-    debugShowCheckedModeBanner: false,
+-    title: 'RideX Motorista',
+-    theme: AppTheme.light,
+-    darkTheme: AppTheme.dark,
+-    themeMode: context.watch<ThemeController>().mode,
+-    home: const SplashPage(),
+-  );
++  Widget build(BuildContext context) {
++    final themeMode = context.watch<ThemeController>().mode;
++
++    if (!_locationRequirementSatisfied) {
++      return MaterialApp(
++        debugShowCheckedModeBanner: false,
++        title: 'Rider X Motorista',
++        theme: AppTheme.light,
++        darkTheme: AppTheme.dark,
++        themeMode: themeMode,
++        home: _DriverLocationRequiredPage(
++          checking: _locationChecking,
++          serviceEnabled: _locationServiceEnabled,
++          permission: _locationPermission,
++          actionLoading: _locationActionInFlight,
++          onAction: _handleLocationRequirementAction,
++        ),
++      );
++    }
++
++    return MaterialApp(
++      navigatorKey: _navigatorKey,
++      debugShowCheckedModeBanner: false,
++      title: 'Rider X Motorista',
++      theme: AppTheme.light,
++      darkTheme: AppTheme.dark,
++      themeMode: themeMode,
++      home: const SplashPage(),
++    );
++  }
+ }
++
++class _DriverLocationRequiredPage extends StatelessWidget {
++  final bool checking;
++  final bool serviceEnabled;
++  final LocationPermission permission;
++  final bool actionLoading;
++  final Future<void> Function() onAction;
++
++  const _DriverLocationRequiredPage({
++    required this.checking,
++    required this.serviceEnabled,
++    required this.permission,
++    required this.actionLoading,
++    required this.onAction,
++  });
++
++  bool get _permissionGranted =>
++      permission == LocationPermission.always ||
++      permission == LocationPermission.whileInUse;
++
++  @override
++  Widget build(BuildContext context) {
++    final permissionBlocked = permission == LocationPermission.deniedForever;
++    final title = checking
++        ? 'Verificando localização'
++        : !serviceEnabled
++            ? 'Ative a localização do aparelho'
++            : !_permissionGranted
++                ? 'Permita o acesso à localização'
++                : 'Preparando o GPS';
++    final description = checking
++        ? 'O Rider X está verificando o GPS antes de iniciar.'
++        : !serviceEnabled
++            ? 'A localização é obrigatória para receber chamadas, restaurar corridas e manter a navegação correta. O app permanecerá bloqueado até o GPS ser ativado.'
++            : permissionBlocked
++                ? 'A permissão foi bloqueada no Android. Abra as configurações do aplicativo e permita a localização precisa.'
++                : 'O motorista não pode entrar no app nem ficar online sem conceder acesso à localização precisa.';
++    final actionLabel = !serviceEnabled
++        ? 'Ativar localização'
++        : permissionBlocked
++            ? 'Abrir configurações do app'
++            : 'Conceder permissão';
++
++    return PopScope(
++      canPop: false,
++      child: Scaffold(
++        body: SafeArea(
++          child: Padding(
++            padding: const EdgeInsets.fromLTRB(28, 30, 28, 30),
++            child: Column(
++              crossAxisAlignment: CrossAxisAlignment.start,
++              children: [
++                Row(
++                  children: [
++                    Container(
++                      width: 48,
++                      height: 48,
++                      decoration: BoxDecoration(
++                        color: AppTheme.textColor(context),
++                        borderRadius: BorderRadius.circular(15),
++                      ),
++                      child: Icon(
++                        Icons.navigation_rounded,
++                        color: AppTheme.isDark(context)
++                            ? Colors.black
++                            : Colors.white,
++                      ),
++                    ),
++                    const SizedBox(width: 12),
++                    Text(
++                      'Rider X Motorista',
++                      style: Theme.of(context).textTheme.titleLarge,
++                    ),
++                  ],
++                ),
++                const Spacer(),
++                Container(
++                  width: 82,
++                  height: 82,
++                  decoration: BoxDecoration(
++                    color: AppTheme.softCardColor(context),
++                    borderRadius: BorderRadius.circular(26),
++                  ),
++                  child: checking
++                      ? const Padding(
++                          padding: EdgeInsets.all(25),
++                          child: CircularProgressIndicator(strokeWidth: 3),
++                        )
++                      : const Icon(Icons.location_off_rounded, size: 42),
++                ),
++                const SizedBox(height: 26),
++                Text(title, style: Theme.of(context).textTheme.displaySmall),
++                const SizedBox(height: 14),
++                Text(
++                  description,
++                  style: Theme.of(context).textTheme.bodyLarge,
++                ),
++                const SizedBox(height: 24),
++                Container(
++                  padding: const EdgeInsets.all(16),
++                  decoration: BoxDecoration(
++                    color: AppTheme.softCardColor(context),
++                    borderRadius: BorderRadius.circular(18),
++                  ),
++                  child: const Row(
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    children: [
++                      Icon(Icons.shield_outlined, size: 22),
++                      SizedBox(width: 12),
++                      Expanded(
++                        child: Text(
++                          'Sem GPS ativo, a posição, o reroute e a câmera de navegação não são confiáveis.',
++                        ),
++                      ),
++                    ],
++                  ),
++                ),
++                const Spacer(),
++                FilledButton.icon(
++                  style: FilledButton.styleFrom(
++                    minimumSize: const Size.fromHeight(56),
++                    shape: const StadiumBorder(),
++                  ),
++                  onPressed: checking || actionLoading ? null : onAction,
++                  icon: actionLoading
++                      ? const SizedBox(
++                          width: 20,
++                          height: 20,
++                          child: CircularProgressIndicator(
++                            strokeWidth: 2,
++                            color: Colors.white,
++                          ),
++                        )
++                      : const Icon(Icons.settings_rounded),
++                  label: Text(
++                    checking
++                        ? 'Verificando…'
++                        : actionLoading
++                            ? 'Abrindo…'
++                            : actionLabel,
++                  ),
++                ),
++              ],
++            ),
++          ),
++        ),
++      ),
++    );
++  }
++}
+--- a/apps/driver_app/lib/controllers/driver_controller.dart
++++ b/apps/driver_app/lib/controllers/driver_controller.dart
+@@ -841,6 +841,13 @@
+     }
+ 
+     if (value) {
++      // Barreira obrigatória: nenhuma fonte em cache ou telemetria nativa pode
++      // colocar o motorista online quando o serviço de localização do aparelho
++      // está desligado ou sem permissão. Isso também evita restaurar a navegação
++      // ativa com o Navigation SDK sem uma fonte real de GPS.
++      await _locationService
++          .ensureLocationAccess()
++          .timeout(const Duration(seconds: 10));
+       matchingMessage = 'Obtendo localização…';
+       notifyListeners();
+       await refreshAndSendLocation(refreshOffersAfter: false)
+@@ -1329,6 +1336,9 @@
+         incomingOffer = nextOffer;
+         _visibleOfferId = nextOfferId;
+         _prepareOfferForPresentation();
++        unawaited(
++          NotificationService.instance.showRideOfferInFreeDrive(nextOffer!),
++        );
+         unawaited(_loadIncomingOfferRoute(nextOfferId));
+       }
+     } else {
+--- a/apps/driver_app/lib/services/notification_service.dart
++++ b/apps/driver_app/lib/services/notification_service.dart
+@@ -231,6 +231,46 @@
+     );
+   }
+ 
++  Future<void> showRideOfferInFreeDrive(
++    Map<String, dynamic> offer,
++  ) async {
++    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
++
++    final request = _mapFromUnknown(offer['ride_requests']);
++    final offerId = offer['id']?.toString().trim() ?? '';
++    if (offerId.isEmpty) return;
++
++    final data = <String, dynamic>{
++      'ride_offer_id': offerId,
++      'ride_request_id':
++          offer['ride_request_id']?.toString() ?? request['id']?.toString(),
++      'title': 'Nova corrida próxima',
++      'body': 'Confira a rota antes de responder.',
++      'pickup_address': request['pickup_address']?.toString(),
++      'destination_address': request['destination_address']?.toString(),
++      'estimated_price': request['estimated_price']?.toString(),
++      'estimated_distance_km':
++          request['estimated_distance_km']?.toString(),
++      'estimated_duration_min':
++          request['estimated_duration_min']?.toString(),
++      'distance_to_pickup_km': offer['distance_to_pickup_km']?.toString(),
++      'visible_duration_seconds':
++          (offer['visible_duration_seconds'] ?? offer['visible_seconds'])
++              ?.toString(),
++    }..removeWhere(
++        (_, value) => value == null || value.toString().trim().isEmpty,
++      );
++
++    try {
++      await _nativeRideOfferChannel.invokeMethod<void>(
++        'showOfferInFreeDrive',
++        data,
++      );
++    } catch (error) {
++      debugPrint('Não foi possível exibir a chamada no Free Drive: $error');
++    }
++  }
++
+   Future<void> cancelRideOffer(String offerId) async {
+     if (offerId.trim().isEmpty) return;
+     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+--- a/apps/driver_app/pubspec.yaml
++++ b/apps/driver_app/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: uber_driver_app
+ description: Rider X com mapas, rotas e navegacao interna baseados em Mapbox.
+ publish_to: 'none'
+-version: 1.0.39+55
++version: 1.0.40+56
+ 
+ environment:
+   sdk: '>=3.6.0 <4.0.0'

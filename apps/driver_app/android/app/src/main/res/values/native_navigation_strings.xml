@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_navigation_title">Navegação Rider X</string>
+    <string name="native_navigation_loading">Obtendo localização…</string>
+    <string name="native_navigation_route_loading">Calculando melhor rota…</string>
+    <string name="native_navigation_route_error">Não foi possível calcular a rota.</string>
+    <string name="native_navigation_permission_error">Permita o acesso à localização para navegar.</string>
+    <string name="native_navigation_top">TOP</string>
+    <string name="native_navigation_follow">NAV</string>
+    <string name="native_navigation_2d">2D</string>
+    <string name="native_navigation_3d">3D</string>
+    <string name="native_navigation_recenter">Centralizar</string>
+    <string name="native_navigation_overview">Ver rota inteira</string>
+    <string name="native_navigation_sound">Ativar ou desativar som</string>
+    <string name="native_navigation_close">Fechar navegação</string>
+    <string name="native_navigation_current_speed">km/h</string>
+    <string name="native_navigation_alternative_hint">Toque numa rota cinza para escolhê-la</string>
+    <string name="native_navigation_free_drive">Free Drive ativo</string>
+    <string name="native_navigation_free_drive_title">Free Drive · sem rota</string>
+    <string name="native_navigation_start_error">Não foi possível iniciar o GPS de navegação.</string>
+</resources>

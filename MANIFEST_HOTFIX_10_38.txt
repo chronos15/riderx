@@ -1,0 +1,32 @@
+Rider X — Hotfix 10.38
+
+ARQUIVOS ADICIONADOS
+- README_HOTFIX_ETAPA_10_38_MAPBOX_NAVIGATION_UI.md
+- MANIFEST_HOTFIX_10_38.txt
+- RELATORIO_VALIDACAO_HOTFIX_10_38.md
+- docs/MAPBOX_NAVIGATION_HOTFIX_10_38.md
+- apps/client_app/assets/vehicles/navigation_arrow.png
+- apps/driver_app/assets/vehicles/navigation_arrow.png
+
+ARQUIVOS ALTERADOS
+- apps/client_app/lib/widgets/mapbox_app_map_view.dart
+- apps/client_app/pubspec.yaml
+- apps/driver_app/lib/controllers/driver_controller.dart
+- apps/driver_app/lib/models/map_point_model.dart
+- apps/driver_app/lib/services/location_service.dart
+- apps/driver_app/lib/views/home/driver_operation_page.dart
+- apps/driver_app/lib/widgets/app_map_view.dart
+- apps/driver_app/lib/widgets/map_models.dart
+- apps/driver_app/lib/widgets/mapbox_app_map_view.dart
+- apps/driver_app/pubspec.yaml
+- supabase/functions/route_directions/index.ts
+
+PRINCIPAIS RECURSOS
+- UI de navegação profissional no app Motorista.
+- Alternância Navegação/Top View.
+- Alternância 2D/3D independente.
+- Seta de navegação no lugar do carrinho.
+- Banner de manobra, velocidade, limite da via e ETA.
+- Rotas alternativas selecionáveis por toque.
+- Cliente em top view seguindo o motorista e a rota restante.
+- Edge Function com alternativas e limites de velocidade por segmento.

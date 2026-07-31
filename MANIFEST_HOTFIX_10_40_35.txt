@@ -1,0 +1,61 @@
+RiderX Hotfix 10.40.35 — Client Pickup & Secure Route Editing
+Base: RiderX Hotfix 10.40.34
+Escopo: client_app + Supabase migration/Edge Functions + validação
+
+ARQUIVOS DE PRODUTO — CLIENT APP
+[M] apps/client_app/lib/controllers/ride_controller.dart
+[A] apps/client_app/lib/models/pickup_candidate_model.dart
+[M] apps/client_app/lib/models/ride_model.dart
+[M] apps/client_app/lib/models/ride_request_model.dart
+[M] apps/client_app/lib/services/location_service.dart
+[M] apps/client_app/lib/services/ride_service.dart
+[M] apps/client_app/lib/views/home/client_home_page.dart
+[A] apps/client_app/lib/views/home/ride_route_change_page.dart
+[M] apps/client_app/lib/widgets/app_map_view.dart
+[M] apps/client_app/lib/widgets/map_models.dart
+[M] apps/client_app/lib/widgets/mapbox_app_map_view.dart
+[M] apps/client_app/lib/widgets/trip_planner_sheet.dart
+
+ARQUIVOS DE PRODUTO — SUPABASE
+[A] supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql
+[A] supabase/functions/update_ride_route/index.ts
+[M] supabase/functions/route_directions/index.ts
+[M] supabase/functions/create_payment_checkout/index.ts
+[M] supabase/functions/stripe_payment_webhook/index.ts
+[M] supabase/functions/_shared/stripe_connect.ts
+
+VALIDAÇÃO E DOCUMENTAÇÃO
+[A] scripts/verify_hotfix_10_40_35.py
+[A] docs/HOTFIX_10_40_35_CLIENT_PICKUP_ROUTE_EDITING.md
+[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_verifier.log
+[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_regression_verifiers.log
+[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_typescript_transpile.log
+[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_flutter_analyze.log
+[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_gradle_compile_debug_kotlin.log
+[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_patch_apply.log
+[A] CHANGES_HOTFIX_10_40_35.patch (incluído no ZIP; não referencia a si próprio)
+
+RECURSOS
+- Atalho de localização atual por campo.
+- Três pontos de embarque viários após modalidade e antes da corrida.
+- Alteração de origem somente antes do embarque.
+- Alteração de destino durante a corrida.
+- Recálculo Mapbox e tarifa no servidor.
+- Cobrança complementar Stripe cartão/PIX.
+- Estorno parcial idempotente para redução.
+- Saga retomável e bloqueio de finalização durante ajuste.
+- Route revision para invalidar polylines antigas.
+
+NÃO ALTERADO
+- apps/driver_app
+- fluxo de pagamento físico existente
+- navegação Mapbox do motorista
+- autenticação
+
+DEPLOY OBRIGATÓRIO
+1. npx supabase db push
+2. npx supabase functions deploy route_directions
+3. npx supabase functions deploy update_ride_route
+4. npx supabase functions deploy create_payment_checkout
+5. npx supabase functions deploy stripe_payment_webhook
+6. Recompilar apps/client_app

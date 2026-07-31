@@ -1,0 +1,11 @@
+README_HOTFIX_ETAPA_10_40_17_CLIENT_GLASS_SAFE_AREA.md
+HOTFIX_10_40_17_APPLIED.txt
+MANIFEST_HOTFIX_10_40_17.txt
+apps/client_app/lib/views/home/client_home_page.dart
+apps/client_app/lib/app.dart
+apps/client_app/lib/main.dart
+apps/client_app/android/app/src/main/res/values/styles.xml
+apps/client_app/android/app/src/main/res/values-night/styles.xml
+apps/client_app/pubspec.yaml
+scripts/run_hotfix_10_40_17_client_glass_safe_area.ps1
+scripts/verify_hotfix_10_40_17.py

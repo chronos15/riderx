@@ -1,0 +1,46 @@
+RiderX Hotfix 10.40.36
+Client Route, Manual Camera, Pending Payment and Clean New Ride
+
+BASE
+- RiderX Hotfix 10.40.35
+
+ESCOPO
+- client_app
+- migration Supabase 037
+- create_payment_checkout Edge Function
+- nenhuma alteração no driver_app
+
+CORREÇÕES
+1. Nova origem/destino invalida imediatamente a polyline anterior no cliente.
+2. A revisão e as coordenadas da rota passam a fazer parte da chave de atualização.
+3. A tela "Onde o motorista deve parar" abre próxima do ponto selecionado.
+4. Selecionar um ponto pela lista centraliza explicitamente o mapa nesse ponto.
+5. Atualizações de posição e rota não recentralizam mais o mapa automaticamente.
+6. O botão de recentralização aparece apenas depois de interação manual.
+7. Solicitações ainda não aceitas permitem trocar forma/canal/momento de pagamento.
+8. O matching é pausado atomicamente durante a troca de pagamento.
+9. Pagamento online aprovado é estornado integralmente antes da substituição.
+10. "Nova corrida" limpa origem, destino, rota, categoria provisória e candidatos,
+    e abre "Planeje sua viagem" com os campos vazios.
+
+ARQUIVOS DE PRODUTO ALTERADOS
+- apps/client_app/lib/controllers/map_controller.dart
+- apps/client_app/lib/controllers/ride_controller.dart
+- apps/client_app/lib/views/home/client_home_page.dart
+- apps/client_app/lib/views/home/payment_receipt_page.dart
+- apps/client_app/lib/widgets/app_map_view.dart
+- apps/client_app/lib/widgets/mapbox_app_map_view.dart
+- apps/client_app/lib/widgets/trip_planner_sheet.dart
+- supabase/functions/create_payment_checkout/index.ts
+- supabase/migrations/037_hotfix_10_40_36_client_map_payment_reset.sql
+
+ARQUIVOS DE ENTREGA/VALIDAÇÃO
+- docs/HOTFIX_10_40_36_CLIENT_ROUTE_CAMERA_PAYMENT_RESET.md
+- scripts/verify_hotfix_10_40_36.py
+- scripts/deploy_hotfix_10_40_36.ps1
+- HOTFIX_10_40_36_APPLIED.txt
+
+DEPLOY
+1. npx supabase db push
+2. npx supabase functions deploy create_payment_checkout
+3. recompilar somente apps/client_app

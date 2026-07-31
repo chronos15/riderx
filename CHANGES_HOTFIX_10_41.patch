@@ -1,0 +1,2057 @@
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/.github/workflows/riderx-security-regression.yml riderx_hotfix_10_41_0/.github/workflows/riderx-security-regression.yml
+--- riderx_analysis/.github/workflows/riderx-security-regression.yml	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/.github/workflows/riderx-security-regression.yml	2026-07-30 11:48:30.614452886 +0000
+@@ -0,0 +1,31 @@
++name: RiderX Security Regression
++
++on:
++  pull_request:
++    paths:
++      - 'apps/driver_app/**'
++      - 'apps/admin_panel/**'
++      - 'supabase/**'
++      - 'scripts/verify_hotfix_10_41_security.py'
++  push:
++    branches: [main, master]
++    paths:
++      - 'apps/driver_app/**'
++      - 'apps/admin_panel/**'
++      - 'supabase/**'
++      - 'scripts/verify_hotfix_10_41_security.py'
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  security-regression:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: '3.12'
++      - name: Validate security contracts
++        run: python scripts/verify_hotfix_10_41_security.py
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/.gitignore riderx_hotfix_10_41_0/.gitignore
+--- riderx_analysis/.gitignore	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/.gitignore	2026-07-30 11:52:27.190446967 +0000
+@@ -0,0 +1,62 @@
++# Rider X — arquivos locais, credenciais e artefatos de build
++
++# Environment / secrets
++.env
++.env.*
++!.env.example
++**/.env
++**/.env.*
++!**/.env.example
++*.jks
++*.keystore
++key.properties
++**/google-services.json
++**/GoogleService-Info.plist
++
++# Flutter / Dart
++.dart_tool/
++.packages
++.pub/
++build/
++**/build/
++.flutter-plugins
++.flutter-plugins-dependencies
++.pub-cache/
++coverage/
++*.lock.tmp
++
++# Android / iOS local
++**/android/local.properties
++**/android/.gradle/
++**/ios/Pods/
++**/ios/.symlinks/
++**/ios/Flutter/ephemeral/
++**/macos/Flutter/ephemeral/
++
++# Node / Vite
++node_modules/
++dist/
++.vite/
++npm-debug.log*
++yarn-debug.log*
++yarn-error.log*
++
++# Supabase local
++supabase/.branches/
++supabase/.temp/
++
++# IDE / OS
++.idea/
++.vscode/
++*.iml
++.DS_Store
++Thumbs.db
++
++# Local validation / backups
++*.bak
++*.tmp
++*.log
++
++# Python
++__pycache__/
++*.py[cod]
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/HOTFIX_10_41_APPLIED.txt riderx_hotfix_10_41_0/HOTFIX_10_41_APPLIED.txt
+--- riderx_analysis/HOTFIX_10_41_APPLIED.txt	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/HOTFIX_10_41_APPLIED.txt	2026-07-30 11:48:30.618452886 +0000
+@@ -0,0 +1,3 @@
++Rider X — Etapa 10.41 aplicada
++Security Hardening compatível + proteção do modo teste + revisão administrativa auditada.
++Migration obrigatória: supabase/migrations/039_stage10_41_security_hardening_compatibility.sql
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/MANIFEST_HOTFIX_10_41.txt riderx_hotfix_10_41_0/MANIFEST_HOTFIX_10_41.txt
+--- riderx_analysis/MANIFEST_HOTFIX_10_41.txt	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/MANIFEST_HOTFIX_10_41.txt	2026-07-30 11:53:17.786445701 +0000
+@@ -0,0 +1,30 @@
++Rider X — Hotfix / Etapa 10.41
++
++ARQUIVOS DE PRODUTO ALTERADOS
++- apps/driver_app/pubspec.yaml
++- apps/driver_app/lib/services/driver_service.dart
++- apps/driver_app/lib/controllers/driver_controller.dart
++- apps/driver_app/lib/views/home/driver_operation_page.dart
++- apps/admin_panel/package.json
++- apps/admin_panel/src/services/adminService.ts
++- apps/admin_panel/src/services/driverService.ts
++- supabase/migrations/039_stage10_41_security_hardening_compatibility.sql
++
++ARQUIVOS DE ENTREGA E VALIDAÇÃO
++- .gitignore
++- .github/workflows/riderx-security-regression.yml
++- scripts/verify_hotfix_10_41_security.py
++- scripts/deploy_hotfix_10_41_security.ps1
++- supabase/snippets/039_security_hardening_post_deploy_checks.sql
++- artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256
++- artifacts/validation/HOTFIX_10_41_VALIDATION_RESULT.txt
++- CHANGES_HOTFIX_10_41.patch
++- README_HOTFIX_ETAPA_10_41_SECURITY_HARDENING.md
++- HOTFIX_10_41_APPLIED.txt
++
++ORDEM OBRIGATÓRIA
++1. Fazer backup do banco Supabase.
++2. Publicar a migration 039.
++3. Executar os checks pós-deploy.
++4. Publicar Admin e Driver App.
++5. Testar os fluxos do checklist de regressão.
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/README_HOTFIX_ETAPA_10_41_SECURITY_HARDENING.md riderx_hotfix_10_41_0/README_HOTFIX_ETAPA_10_41_SECURITY_HARDENING.md
+--- riderx_analysis/README_HOTFIX_ETAPA_10_41_SECURITY_HARDENING.md	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/README_HOTFIX_ETAPA_10_41_SECURITY_HARDENING.md	2026-07-30 11:51:30.922448375 +0000
+@@ -0,0 +1,172 @@
++# Rider X — Etapa 10.41
++
++## Security Hardening compatível e Release Guard
++
++Esta etapa corrige as permissões críticas identificadas na análise sem remover os fluxos atuais de cliente, motorista, navegação, pagamentos, agendamentos, histórico ou painel administrativo.
++
++## Correções aplicadas
++
++### Contas e perfis
++
++- O `role` enviado pelo próprio signup aceita somente `client` ou `driver`.
++- Uma conta não pode se promover para `admin` alterando a tabela `profiles`.
++- Um administrador novo deve ser promovido por contexto administrativo seguro:
++  - `app_metadata.platform_role = admin` via service role; ou
++  - `admin_set_user_role_rpc` por um administrador já ativo.
++- Nome, telefone e avatar continuam editáveis normalmente.
++- CPF/CNPJ continua sendo cadastrado pela RPC existente.
++
++### Motoristas
++
++- Inserção direta sempre nasce com:
++  - `approval_status = pending`;
++  - `is_online = false`;
++  - nota e total de corridas zerados;
++  - sem localização operacional forjada.
++- O motorista não consegue alterar diretamente aprovação, nota, viagens, online/offline ou GPS.
++- As RPCs existentes de GPS, online/offline, início/fim de corrida e matching continuam autorizadas.
++- Alterar documento pessoal ou data de nascimento reabre a análise e deixa o motorista offline.
++
++### Veículos e documentos
++
++- Motorista pode cadastrar, editar, trocar foto, marcar veículo principal e reenviar documentos.
++- Alterações que afetam a validação mudam o item automaticamente para `pending`.
++- Motorista não consegue aprovar ou reprovar o próprio veículo/documento.
++- Aceite de termos somente pela RPC oficial.
++- Aprovação pelo Admin passou a usar RPC auditada:
++  - `admin_review_vehicle_rpc`;
++  - `admin_review_document_rpc`.
++
++### Modo de motorista teste
++
++A função de autoaprovação foi preservada, mas agora só funciona quando:
++
++```text
++platform_operation_settings.allow_test_mode = true
++```
++
++Com o valor `false`:
++
++- a RPC recusa a autoaprovação;
++- o botão “Ativar motorista teste” não aparece no app Driver.
++
++Em produção, mantenha esse campo desligado.
++
++## Compatibilidade preservada
++
++| Fluxo | Situação após 10.41 |
++|---|---|
++| Cadastro Cliente | Mantido |
++| Cadastro Motorista | Mantido pela `ensure_driver_profile_rpc` |
++| Editar perfil | Mantido |
++| Enviar documentos | Mantido |
++| Cadastrar/editar veículo | Mantido |
++| Escolher veículo principal | Mantido |
++| Aprovação no Admin | Mantida e auditada |
++| Ficar online/offline | Mantido por RPC |
++| Atualização de GPS | Mantida por RPC |
++| Matching e chamadas | Não alterado |
++| Corridas agendadas | Não alterado |
++| Pagamentos e Stripe | Não alterados |
++| Navegação Mapbox | Não alterada |
++| Histórico do cliente | Não alterado |
++
++## Ordem obrigatória de publicação
++
++1. Criar backup do banco Supabase.
++2. Executar a validação local:
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\deploy_hotfix_10_41_security.ps1 `
++  -Action validate
++```
++
++3. Publicar a migration 039:
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\deploy_hotfix_10_41_security.ps1 `
++  -Action db-push
++```
++
++4. Executar no SQL Editor:
++
++```text
++supabase/snippets/039_security_hardening_post_deploy_checks.sql
++```
++
++5. Confirmar `allow_test_mode = false` em produção.
++6. Publicar o painel Admin.
++7. Publicar o Driver App `1.0.41+57`.
++8. Executar o checklist de regressão abaixo.
++
++Não publique o novo Driver App antes da migration. A versão foi preparada para mostrar uma mensagem clara quando a RPC ainda não estiver disponível, mas a ordem banco → aplicativos evita qualquer janela de incompatibilidade.
++
++## Checklist mínimo de regressão
++
++### Cliente
++
++- Criar conta e editar nome/telefone.
++- Solicitar corrida e cancelar.
++- Fechar e abrir o app durante busca.
++- Alterar origem/destino durante busca.
++- Consultar e cancelar agendamento.
++- Executar pagamento online de teste.
++
++### Motorista
++
++- Criar conta e completar dados.
++- Cadastrar e editar veículo.
++- Trocar veículo principal.
++- Enviar e reenviar documento.
++- Submeter cadastro para análise.
++- Aprovar pelo Admin e ficar online.
++- Atualizar localização e receber chamada.
++- Aceitar, iniciar e finalizar corrida.
++- Confirmar que edição de documento pessoal reabre a análise.
++
++### Administração
++
++- Aprovar/reprovar documento.
++- Aprovar/reprovar veículo.
++- Aprovar/reprovar motorista.
++- Bloquear e desbloquear cliente.
++- Confirmar registros em `admin_logs`.
++- Confirmar que modo teste desligado bloqueia autoaprovação.
++
++### Testes negativos obrigatórios
++
++Com uma conta Cliente comum, confirmar que falham:
++
++```sql
++update profiles set role = 'admin' where id = auth.uid();
++update profiles set status = 'active' where id = auth.uid();
++```
++
++Com uma conta Motorista comum, confirmar que falham ou são neutralizados:
++
++```sql
++update drivers set approval_status = 'approved';
++update drivers set rating = 5, total_trips = 999;
++update vehicles set status = 'approved';
++update driver_documents set status = 'approved';
++```
++
++## Validações executadas nesta entrega
++
++- Verificador 10.41: **43/43**.
++- Verificador de regressão 10.40.38: **15/15**.
++- Integridade: **592 arquivos preservados** sem alteração.
++- Escopo de produto alterado: somente Driver, serviços de aprovação do Admin e migration 039.
++
++Não foi possível executar `flutter analyze`, builds Android ou o build completo do Admin neste ambiente. O Flutter não está instalado e o registry disponível retornou 404 para `@supabase/supabase-js@2.57.4`. Esses testes devem ser executados no ambiente oficial antes da publicação pública.
++
++## Recuperação
++
++Não remova os triggers isoladamente em produção. Em caso de falha na publicação da migration:
++
++1. não publique os apps;
++2. registre o erro do `db push`;
++3. corrija a migration em ambiente de homologação;
++4. restaure o backup apenas se a migration tiver sido aplicada parcialmente e não puder ser corrigida por uma migration complementar.
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/apps/admin_panel/package.json riderx_hotfix_10_41_0/apps/admin_panel/package.json
+--- riderx_analysis/apps/admin_panel/package.json	2026-07-28 01:08:57.000000000 +0000
++++ riderx_hotfix_10_41_0/apps/admin_panel/package.json	2026-07-30 11:48:30.502452889 +0000
+@@ -1,6 +1,6 @@
+ {
+   "name": "riderx-admin-panel",
+-  "version": "1.0.2",
++  "version": "1.0.3",
+   "private": true,
+   "type": "module",
+   "scripts": {
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/apps/admin_panel/src/services/adminService.ts riderx_hotfix_10_41_0/apps/admin_panel/src/services/adminService.ts
+--- riderx_analysis/apps/admin_panel/src/services/adminService.ts	2026-07-23 16:36:16.000000000 +0000
++++ riderx_hotfix_10_41_0/apps/admin_panel/src/services/adminService.ts	2026-07-30 11:43:25.166460528 +0000
+@@ -79,13 +79,21 @@
+   },
+ 
+   async reviewVehicle(vehicleId: string, status: 'approved' | 'rejected', reason?: string) {
+-    const { data, error } = await supabase.from('vehicles').update({ status, notes: status === 'rejected' ? reason : null }).eq('id', vehicleId).select().single();
++    const { data, error } = await supabase.rpc('admin_review_vehicle_rpc', {
++      p_vehicle_id: vehicleId,
++      p_status: status,
++      p_reason: reason ?? null,
++    });
+     if (error) throw error;
+     return data;
+   },
+ 
+   async reviewDocument(documentId: string, status: 'approved' | 'rejected', reason?: string) {
+-    const { data, error } = await supabase.from('driver_documents').update({ status, rejection_reason: status === 'rejected' ? reason : null }).eq('id', documentId).select().single();
++    const { data, error } = await supabase.rpc('admin_review_document_rpc', {
++      p_document_id: documentId,
++      p_status: status,
++      p_reason: reason ?? null,
++    });
+     if (error) throw error;
+     return data;
+   },
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/apps/admin_panel/src/services/driverService.ts riderx_hotfix_10_41_0/apps/admin_panel/src/services/driverService.ts
+--- riderx_analysis/apps/admin_panel/src/services/driverService.ts	2026-07-23 14:02:24.000000000 +0000
++++ riderx_hotfix_10_41_0/apps/admin_panel/src/services/driverService.ts	2026-07-30 11:43:25.166460528 +0000
+@@ -2,6 +2,14 @@
+ 
+ export const driverService = {
+   listPending: () => supabase.from('drivers').select('*, profiles(name, phone)').eq('approval_status', 'pending'),
+-  approve: (driverId: string) => supabase.from('drivers').update({ approval_status: 'approved' }).eq('id', driverId),
+-  reject: (driverId: string) => supabase.from('drivers').update({ approval_status: 'rejected', is_online: false }).eq('id', driverId),
++  approve: (driverId: string) => supabase.rpc('admin_review_driver_rpc', {
++    p_driver_id: driverId,
++    p_status: 'approved',
++    p_reason: null,
++  }),
++  reject: (driverId: string, reason = 'Cadastro reprovado pela administração.') => supabase.rpc('admin_review_driver_rpc', {
++    p_driver_id: driverId,
++    p_status: 'rejected',
++    p_reason: reason,
++  }),
+ };
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/apps/driver_app/lib/controllers/driver_controller.dart riderx_hotfix_10_41_0/apps/driver_app/lib/controllers/driver_controller.dart
+--- riderx_analysis/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-29 20:06:19.000000000 +0000
++++ riderx_hotfix_10_41_0/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-30 11:51:02.822449078 +0000
+@@ -170,6 +170,10 @@
+   String currentLocationSource = 'geolocator';
+   int get offerVisibleSeconds => _configInt('offer_timeout_seconds', fallback: 15);
+   int get locationUpdateSeconds => _configInt('location_update_seconds', fallback: 3);
++  bool get allowTestMode {
++    final value = operationConfig['allow_test_mode'];
++    return value == true || value?.toString().toLowerCase() == 'true';
++  }
+ 
+ 
+   String? get pendingAutomaticNavigationRideId =>
+@@ -805,7 +809,10 @@
+       initialized = true;
+       matchingMessage = 'Motorista teste aprovado. Agora ligue o modo online.';
+     } catch (e) {
+-      error = "Aplique a migration 004 no Supabase para liberar o modo teste do motorista. Detalhe: ${e.toString().replaceAll('Exception:', '').trim()}";
++      final message = e.toString().replaceAll('Exception:', '').trim();
++      error = message.contains('modo de motorista teste')
++          ? message
++          : 'Não foi possível ativar o motorista teste. Detalhe: $message';
+     } finally {
+       loading = false;
+       notifyListeners();
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/apps/driver_app/lib/services/driver_service.dart riderx_hotfix_10_41_0/apps/driver_app/lib/services/driver_service.dart
+--- riderx_analysis/apps/driver_app/lib/services/driver_service.dart	2026-07-25 03:55:14.000000000 +0000
++++ riderx_hotfix_10_41_0/apps/driver_app/lib/services/driver_service.dart	2026-07-30 11:43:10.906460885 +0000
+@@ -53,22 +53,25 @@
+ 
+     final profile = await _client
+         .from('profiles')
+-        .select('id')
++        .select('id, role')
+         .eq('id', user.id)
+         .maybeSingle()
+         .timeout(const Duration(seconds: 8));
+     if (profile == null) {
+       throw Exception(
+-        'Perfil não encontrado. Aplique a migration 011 no Supabase.',
++        'Perfil não encontrado. Aplique as migrations do Supabase.',
++      );
++    }
++    if (profile['role']?.toString() != 'driver') {
++      throw Exception(
++        'Não foi possível preparar o perfil de motorista. '
++        'Aplique a migration 039 no Supabase e tente novamente.',
+       );
+     }
+ 
+-    await _client
+-        .from('profiles')
+-        .update({'role': 'driver'})
+-        .eq('id', user.id)
+-        .timeout(const Duration(seconds: 8));
+-
++    // Compatibilidade com bancos antigos nos quais o perfil já nasceu como
++    // driver, mas a RPC ainda não havia sido publicada. O trigger do banco
++    // força este cadastro a permanecer pendente e offline.
+     final inserted = await _client
+         .from('drivers')
+         .insert({
+@@ -388,7 +391,6 @@
+       _client.from('profiles').update({
+         'name': name.trim(),
+         'phone': phone.trim(),
+-        'role': 'driver',
+       }).eq('id', _userId),
+       _client.from('drivers').update({
+         'document_number': documentNumber
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/apps/driver_app/lib/views/home/driver_operation_page.dart riderx_hotfix_10_41_0/apps/driver_app/lib/views/home/driver_operation_page.dart
+--- riderx_analysis/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-29 20:06:19.000000000 +0000
++++ riderx_hotfix_10_41_0/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-30 11:43:10.910460885 +0000
+@@ -1070,15 +1070,22 @@
+         const SizedBox(height: 10),
+         Row(
+           children: [
+-            Expanded(
+-              child: TextButton(
+-                onPressed: controller.loading ? null : () => context.read<DriverController>().approveForTestMode(),
+-                child: const Text('Ativar motorista teste'),
++            if (controller.allowTestMode) ...[
++              Expanded(
++                child: TextButton(
++                  onPressed: controller.loading
++                      ? null
++                      : () => context.read<DriverController>().approveForTestMode(),
++                  child: const Text('Ativar motorista teste'),
++                ),
+               ),
+-            ),
++              const SizedBox(width: 8),
++            ],
+             Expanded(
+               child: TextButton(
+-                onPressed: controller.loading ? null : () => context.read<DriverController>().runMatchingDiagnostics(),
++                onPressed: controller.loading
++                    ? null
++                    : () => context.read<DriverController>().runMatchingDiagnostics(),
+                 child: const Text('Diagnóstico'),
+               ),
+             ),
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/apps/driver_app/pubspec.yaml riderx_hotfix_10_41_0/apps/driver_app/pubspec.yaml
+--- riderx_analysis/apps/driver_app/pubspec.yaml	2026-07-29 16:30:33.000000000 +0000
++++ riderx_hotfix_10_41_0/apps/driver_app/pubspec.yaml	2026-07-30 11:48:30.502452889 +0000
+@@ -1,7 +1,7 @@
+ name: uber_driver_app
+ description: Rider X com mapas, rotas e navegacao interna baseados em Mapbox.
+ publish_to: 'none'
+-version: 1.0.40+56
++version: 1.0.41+57
+ 
+ environment:
+   sdk: '>=3.6.0 <4.0.0'
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256 riderx_hotfix_10_41_0/artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256
+--- riderx_analysis/artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256	2026-07-30 11:48:56.218452245 +0000
+@@ -0,0 +1,592 @@
++5ea3ae9d463a98b54740128b40f86a6b1adc1feefde14286cc61108395061f57  apps/client_app/.env.example
++ce00c52ad4416f4e300b194be4a11012f4aaf62620d45fba8e4f02a13971ab73  apps/client_app/.metadata
++9472a9458c21fc3117d8e18cf7c232aca9b9946a040f3e49c9d6f61f83b8ae5e  apps/client_app/README.md
++a062123046506a17e2e4649dc18ff0e3b9fabf945d6f5695677319bcb2c442c0  apps/client_app/analysis_options.yaml
++d4d9eedfd34c2bae5317ef5b31265f9e9a7d9509f7cb9092130a25f7ff7e71a3  apps/client_app/android/.kotlin/errors/errors-1784680244032.log
++91d2993d07f256d75d656be125ec7477ddd28e4f8cc668d02432094ecc3046fc  apps/client_app/android/.kotlin/errors/errors-1784680339885.log
++91d2993d07f256d75d656be125ec7477ddd28e4f8cc668d02432094ecc3046fc  apps/client_app/android/.kotlin/errors/errors-1784684184226.log
++91d2993d07f256d75d656be125ec7477ddd28e4f8cc668d02432094ecc3046fc  apps/client_app/android/.kotlin/errors/errors-1784684274235.log
++ed8f2581e111ba2d6c39ce9440925cc81e0167eb24cf96ce6225ccf69c2d4c9c  apps/client_app/android/app/build.gradle.kts
++b7bf9d0164c92f418e3446d063ef9b3d66bb886a53f631ec7bee06e4ccf4e45c  apps/client_app/android/app/proguard-rules.pro
++b01a4541a8144c15bc617bab7eb267c99fa1476368fbbda5a12cdbf4e316a34c  apps/client_app/android/app/src/debug/AndroidManifest.xml
++0bf3e7e79f93eb9b7e903d04f4433c8ce90d2a4d6034a4324a24b1a4290432be  apps/client_app/android/app/src/main/AndroidManifest.xml
++b4b22e61395ed2c742fd9a1500b802f0d71a077cb9fec08cc490ae0482b7f1bc  apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/MainActivity.kt
++6c78bf6b42dc3486430254a5d33f7db052a3f3a39c9b074cac17b8dab9b112de  apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientDriverMotionSmoother.kt
++f2ef6beaa5c034ee76cef2a99fa21fb66e8a6d59aa29122b01d4628f0303671d  apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientMap3DBuildingsController.kt
++dc4e7289cf907add53a3c536f437e294bd60eeb5fd6f6da7990f31d301aad9a9  apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientMapStyles.kt
++c783ae833023368ef60f96db9cc19228d4a61f0714c3ffceff3f7e7a3b7e3c44  apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientRideMap.kt
++25784de7b67e31b0eb1cc29d7c23a06c7670d9573183ebe3699289eeb666817f  apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXLiveActivityManager.kt
++2df60e2cfbee873ce2858088cf003e6b93498f2f568476da437610467ea1a9d7  apps/client_app/android/app/src/main/res/drawable/launch_background.xml
++f7a4ec9c0984e924db355a65be5170211ab440c5a3e4f4cfed158e966e4eaec3  apps/client_app/android/app/src/main/res/drawable/rider_x_car.png
++af348143464bc77c9122e560d905fa912a7b3308db64817b1144516ebc90d1bb  apps/client_app/android/app/src/main/res/drawable/rider_x_driver_placeholder.xml
++dca312ec77de83e43ef70a825c299b51451247286c29167d62f19165750b8793  apps/client_app/android/app/src/main/res/drawable-v21/launch_background.xml
++e5936234f43785271c7ed1070db6679ae36fa2e91a9ad1bd7d1bd8a01ca73d10  apps/client_app/android/app/src/main/res/layout/rider_x_live_activity_compact.xml
++51b6ace75dc11d8439046269606dd4fa4077a9664d7623b03ea2323fb4c897ab  apps/client_app/android/app/src/main/res/layout/rider_x_live_activity_expanded.xml
++0ff1b9d4ad45f7483bee62c0ce61183fc22a050c70a8954d47fcb5d88f8b4653  apps/client_app/android/app/src/main/res/mipmap-hdpi/ic_launcher.png
++0ff1b9d4ad45f7483bee62c0ce61183fc22a050c70a8954d47fcb5d88f8b4653  apps/client_app/android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png
++3162966f042ae275348d61a11b7d792f7d561648a91d2489bc0d46c51634adfa  apps/client_app/android/app/src/main/res/mipmap-mdpi/ic_launcher.png
++3162966f042ae275348d61a11b7d792f7d561648a91d2489bc0d46c51634adfa  apps/client_app/android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png
++ebcd1afaca78e36743b50072f490fa4c94131dd7d2264711fd2a38a45109acb6  apps/client_app/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
++ebcd1afaca78e36743b50072f490fa4c94131dd7d2264711fd2a38a45109acb6  apps/client_app/android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
++99c0a9b8682af3c1aa41ebc5869db13bd39c21b2e70b03c165bdd91448dc8ded  apps/client_app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
++99c0a9b8682af3c1aa41ebc5869db13bd39c21b2e70b03c165bdd91448dc8ded  apps/client_app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
++d76a618f130575beed86cfd06549b8304143445158f49bf2c1511b364899c708  apps/client_app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
++d76a618f130575beed86cfd06549b8304143445158f49bf2c1511b364899c708  apps/client_app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
++5298369d12c15c0e809e94792b8df40ea456763b0815ca483fdfecbbcd68b075  apps/client_app/android/app/src/main/res/values/rider_x_notification_colors.xml
++cfb0425988e19100d232b8655202310882eb3d4b1c4e85a7651ecd483210c255  apps/client_app/android/app/src/main/res/values/styles.xml
++a1f3b2eec03437a72043edfe29ffc1413d5a251510f234ca9067091214d2418b  apps/client_app/android/app/src/main/res/values-night/rider_x_notification_colors.xml
++cd8e483f8e0e659c5c3c50c87f956da916db03145e8c577bd06f7ebde2612916  apps/client_app/android/app/src/main/res/values-night/styles.xml
++b01a4541a8144c15bc617bab7eb267c99fa1476368fbbda5a12cdbf4e316a34c  apps/client_app/android/app/src/profile/AndroidManifest.xml
++5ef49c8e4a3966b474c82207c2151484dbc0db84ae6b110401879d398ac1e4f6  apps/client_app/android/build.gradle.kts
++16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da  apps/client_app/android/gradle/wrapper/gradle-wrapper.jar
++b1e65d9c482ae0ea2d6bba5a23688092039e049183d3c35d4816dce5ab86fb29  apps/client_app/android/gradle/wrapper/gradle-wrapper.properties
++8c571c20e6b82d16e64d0a14320db39367ba7d85af2ecf3100f369459e1c0c8f  apps/client_app/android/gradle.properties
++ec56c02543666d92d9ac5ae7fcc48f88ce4de0deb8b7f9b39928ca46f68c1b2b  apps/client_app/android/gradlew
++c13c6e91b9a517783976de213d46398c661ea9e17651376d7301e839eaedcc62  apps/client_app/android/gradlew.bat
++5f76385a831e1657c8feb9f225bb3526d70073de35c5dc9048947de1ffe953f0  apps/client_app/android/key.properties.example
++4ae7b6fbf83e18d91d9518c2f20c4fbfb2005b0f8697ed2012590ecf6a2a0c18  apps/client_app/android/settings.gradle.kts
++d3a09d4667a85075ff4b597f64992ddcfca25cfd4abfb0db3b057345125928c2  apps/client_app/android/uber_client_app_android.iml
++f7a4ec9c0984e924db355a65be5170211ab440c5a3e4f4cfed158e966e4eaec3  apps/client_app/assets/vehicles/car_top.png
++be05613406d1effdddcef50db9167e74f5b9d4fc51ccbb68a24cf368fa49938c  apps/client_app/assets/vehicles/driver_tracking_arrow.png
++89d7ad6a76f3d674c239c3d2715fa264d960a0fb698c25ae5986be0b810e85fb  apps/client_app/assets/vehicles/moto_top.png
++dba1e768a2fbd3c8176422525f7df39e34e6f94ed374680e54807a1b2cfda5d6  apps/client_app/assets/vehicles/navigation_arrow.png
++17722ae1487132b4c39a56952e872482683e80a46d0c59eb7b4bda537295b83c  apps/client_app/firebase.json
++91b8d35bd9c88b43ae0eac8348f9b57d2f3e209a4500e6516b18b459b7e3f2be  apps/client_app/ios/Flutter/AppFrameworkInfo.plist
++c0d1da54718e75f2028962b689258ecc741abf7cdaed50483aa5225264d0a7d7  apps/client_app/ios/Flutter/Debug.xcconfig
++c0d1da54718e75f2028962b689258ecc741abf7cdaed50483aa5225264d0a7d7  apps/client_app/ios/Flutter/Release.xcconfig
++39ae43e28e470c25c995bc795865bbffc55cad028e918edcf68a6340f5e48647  apps/client_app/ios/Podfile
++13e99dab5435148efc15d9177ba505da3d24859a6ba663767510622fdf7a97fa  apps/client_app/ios/Runner/AppDelegate.swift
++5f8b941b774bde4496d73347c1f79cbdd786bb76fbdab9ed1f3f0cb78a0fb0d3  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
++eb0de962fede19aee3353ef8bf18d00ca90e0d97a86c352944f2e6bce2f4739a  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png
++8933de9be7e474041984ec732879a16b5347ac5a65ffb7a37714d677728514b5  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png
++fbb9a27843da75443ea2fa9b3f9d00334fba275aa4be26ec58b6bac9fc9673be  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png
++c0df3a9929b30db7dd1a800e759b5bf72991ca6817d1554dc692bdfd1649c52c  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png
++f9ca85f23b15bc11a9f6965c32f7328c466d1cb7429335f453eb37d5f09cd464  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png
++6d16a55c75629332f61d566bcc067ab72c48fc4a5934630050d267817df652ad  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png
++53168367b12792a76b332df04dec83c5b7689199918d9864f52798c1c4d1f152  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png
++fbb9a27843da75443ea2fa9b3f9d00334fba275aa4be26ec58b6bac9fc9673be  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png
++9d8c61e0685cc5d27b9bb3e0b32c17986bdfebd3087827c678e69b5158fe9690  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png
++ae6a5ed2dd84b0c0215cd90399631206cb5e5925d59c289b401dc1d73f4be524  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png
++ae6a5ed2dd84b0c0215cd90399631206cb5e5925d59c289b401dc1d73f4be524  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png
++93339efd97711cf437a20e623df79e04691926adb6c878bd74cd5a375daf7158  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png
++66e52637ccb67a85ab2f590b44fd1adbe6ddca6325f4f6a7326193ae31af17d5  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png
++66ac9e78e8e44b1d8a6985559bb7551cfb33aa6728d16e31ee351bfb9ea22265  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png
++5fd5def4eecd1f3945155be8ed453b0111aff93a6902f147da719b6b18e4255a  apps/client_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png
++fbd112a9f3b541a1d811f71ac8e4fe68b6176687d973a5f4d99b7aa4a722e94e  apps/client_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json
++93ae7d494fad0fb30cbf3ae746a39c4bc7a0f8bbf87fbb587a3f3c01f3c5ce20  apps/client_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png
++93ae7d494fad0fb30cbf3ae746a39c4bc7a0f8bbf87fbb587a3f3c01f3c5ce20  apps/client_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png
++93ae7d494fad0fb30cbf3ae746a39c4bc7a0f8bbf87fbb587a3f3c01f3c5ce20  apps/client_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png
++853ac958e2416fe2540f6f61165283a3618b71a7ba5f85f65ac41c2158dfcd21  apps/client_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md
++bc3644fbb251ff1e18de25a4932c927850ae1a025be3dd1447940429633fe4b2  apps/client_app/ios/Runner/Base.lproj/LaunchScreen.storyboard
++dcea4686c02065e56217fd19fcfb73d7509b41872e7486126149d47a18559363  apps/client_app/ios/Runner/Base.lproj/Main.storyboard
++373ec66b9866a4c7882c84274822781ddb518cd3e8b8bfb7d940a924e47965de  apps/client_app/ios/Runner/Info.plist
++efe657d8b27f7f8595a0d416bffb33fe7d93bd2869d81f7353b556c439d7a1a7  apps/client_app/ios/Runner/Runner-Bridging-Header.h
++831f55b64c212ac8f11c0a729bb8ae4c9c8fa08477576899f4189e2c5036776d  apps/client_app/ios/Runner/Runner.entitlements
++7d17cfb0793e051f52213cc5939d66d2780e71a2aa62cbc6de87907c6c6cdc0a  apps/client_app/ios/Runner.xcodeproj/project.pbxproj
++ac28b35c2b940210bec0fff8e424b07fd0efe9112ab178a10533583f251a386c  apps/client_app/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/client_app/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++dd64c0308ab2971c456871b990b24a008bdc3ece09833e8dbe9675e33a496e74  apps/client_app/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
++570c49fd61c67330efb75097018d1b0df0c68d03667631105a5acf5621112b1b  apps/client_app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme
++706a4c812f2a1e220e6785c27580020d58048e2ae4d30d1280f3c43344ce6b38  apps/client_app/ios/Runner.xcworkspace/contents.xcworkspacedata
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/client_app/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++dd64c0308ab2971c456871b990b24a008bdc3ece09833e8dbe9675e33a496e74  apps/client_app/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
++c0e04141287eb7f9c9f3d31cf5be8cb626a9ea71351206c9121578e8b8f480c3  apps/client_app/ios/RunnerTests/RunnerTests.swift
++be20a9edbd9cc79241f8c55b259747a2320261c8c1a82ca74d579f0bce9c87ad  apps/client_app/lib/app.dart
++f1e821a7ca8492b30566485e5d494951e3fa75c71fc0c96204d7e5d90620951a  apps/client_app/lib/controllers/auth_controller.dart
++d7a61971afa6fe4d6ac41aa89441ce2635d7afb2dbf8e595ad5e99fd99062c20  apps/client_app/lib/controllers/driver_controller.dart
++9d656ee509087182a83743759014ca28e9a942cd450a44f8e5277e74c107d21b  apps/client_app/lib/controllers/map_controller.dart
++c656f0516c3474f88c3998cae152c5386defc6e39073f20b7964110e420d17c3  apps/client_app/lib/controllers/profile_controller.dart
++0f59e716e735d5a36dcfb9ade6e44372178e9ae402eb08e01df0c188c57e0058  apps/client_app/lib/controllers/ride_controller.dart
++30c3433a7fb0c2b606e9cd533cd8620122555429269b9f340b7250ccf26aae2b  apps/client_app/lib/controllers/theme_controller.dart
++f983cd2579037e37c162cb6924f956c88421ac1d5b839bbe23a07e6d298ff238  apps/client_app/lib/core/config/app_env.dart
++ce08463e555565e153bac919c95765697224106688452109143260f36aca4048  apps/client_app/lib/core/config/firebase_options.dart
++4f92000e514dde8d8382d17658bda470844f471d10468dfee773446c34411200  apps/client_app/lib/core/maps/app_lat_lng.dart
++72b431ba0cd6fb47a12161d0c64c923d4cf8ef17b0a796b264fd50d892445bec  apps/client_app/lib/core/theme/app_theme.dart
++a368041b2b1bd60e7fd10d984120bb08a8b139593313b601b60a4853a6fee2a7  apps/client_app/lib/core/utils/tax_document_utils.dart
++71e708d67efcf45f738681eca201b4658b4bd72bad12f92346069955f2789ae5  apps/client_app/lib/main.dart
++85bb67475c5482227aba1a7e17fc663e59bbe26dd0fdf98f98a5cbd14f9220b7  apps/client_app/lib/models/driver_location_model.dart
++f753ead9b44746eb99cfb45eab8b97fa804358d1f4135d3a29e74093a6997485  apps/client_app/lib/models/driver_model.dart
++549aa3aad461d478d963923a1c5c72f3cc0f1a1c92343f6b1de5b52a21f4958d  apps/client_app/lib/models/map_point_model.dart
++5a4a0117461b3f1a25fe6304208a33fe4ab2062119afc26d08a2591ab4708ebe  apps/client_app/lib/models/online_driver_map_model.dart
++4c4cc81ca8551168ee3c0a9c7f17e9ac088e2c3c40c29b8d0cb3964312fa92d6  apps/client_app/lib/models/pickup_candidate_model.dart
++e1a5f30fd4da741c0d919385c913fd823802d081a9aa081ed0efa512c653901f  apps/client_app/lib/models/profile_model.dart
++7b5e4205ef9f5a0a0026a3e6bbdfbd51601c518ca5ebb2cc8137ff0ffbfa254a  apps/client_app/lib/models/ride_model.dart
++e0005b9e43eca6c0505ce931607f19c3eb3f95f9f92fe5e156e2b6327c99fadf  apps/client_app/lib/models/ride_navigation_route_model.dart
++1663a6d3f6c1ac276126efb0c5d62c88c01f747419616fd847bf8b7ff12fdaa9  apps/client_app/lib/models/ride_request_model.dart
++8d41099c4d846231199df51565d90b088ba664b4b24f737560fd538102d6ab97  apps/client_app/lib/models/saved_passenger_model.dart
++e483ad6fbbfe6197596feff5188d28ba156d017737805e06225e3c6f6dbb7e20  apps/client_app/lib/models/vehicle_model.dart
++856357db26f5410ee2a5d571be7bca06fdfeca7a4667cccbc01fdec75809442f  apps/client_app/lib/services/auth_service.dart
++355ad6ef341753801477f754cb05409d5af8ae732636ee59b5611fa24d24c14a  apps/client_app/lib/services/driver_service.dart
++b7b9ffd2b2bc07d0d8e8d93350c97c728417f47aa2b31c0a731d2ab4f5fe876e  apps/client_app/lib/services/location_service.dart
++f18b5f04273aeba2c342c9d81f96bceab8126bda3d18fdca1ffa461d1de67054  apps/client_app/lib/services/notification_service.dart
++cea9d487fb03d6f43892492dab1f2fc9abe83c1cfa6b3f37c4266a29d60c7bd9  apps/client_app/lib/services/pix_payment_launcher.dart
++2d9c7de904895be0a954bfa24f4cf7ccd69399489a8566a54e28fcff7590dc86  apps/client_app/lib/services/profile_service.dart
++b21a9a2e90052f47eefdd84e638bd30257feb0835b9f27bab8db935ff182f9da  apps/client_app/lib/services/ride_service.dart
++8c0c693cf4aa21bf31d5b7a5ea406ac206064509fcbbaab0e2715e9f8b00ddfc  apps/client_app/lib/services/ride_tracking_activity_service.dart
++9fabe53318b2df473efd7a20db6e58f1355356161c6a276069138c9129b6bec4  apps/client_app/lib/services/safety_service.dart
++4629221137d03d8d194b645fbb09eccf3c3ac0e813d7b068c61f0c948762a9d8  apps/client_app/lib/services/stripe_payment_service.dart
++436ecacb9000c5ae09bbf4e1731662792a74365c587bb566461ce2d11ee6610d  apps/client_app/lib/services/supabase_service.dart
++4f19234c9815ccf2dec8a248af88ff20e53e376fc7fdab901fe4b9da1285d322  apps/client_app/lib/utils/client_ride_navigation_policy.dart
++7498cebd5d809161f233f65f6b539b66b86171afd04b6d58332d2c74b038878a  apps/client_app/lib/utils/live_route_tracker.dart
++7b69d40f7e296900165684c51e1e6763ec6b231af27c167aa81999574a5c956b  apps/client_app/lib/views/auth/forgot_password_page.dart
++ee9680ca39624df319fa5a09f1d5aadcac1d4aa3fba09a97b6301feadb334455  apps/client_app/lib/views/auth/login_page.dart
++6c774d36cc38d714e24c992e70648f1ce262c7608cd35041a4156787a7ec2a21  apps/client_app/lib/views/auth/register_page.dart
++35ab913dca265c7e1aec878520b2c256f0edc4c4a41d17c536e827d09ffc20a0  apps/client_app/lib/views/auth/splash_page.dart
++7dad72708986c1bd1c098d3a2696df6b63116d4d9aa9f7a90238e4f892168bf3  apps/client_app/lib/views/home/client_experience_pages.dart
++2109fdd04fb356c57839004db74abea0d539288c43e17201451f2f695303249f  apps/client_app/lib/views/home/client_home_page.dart
++d96140e1e8504252f52798195322d80714bdb0fc7f40f2c661287fe061c95532  apps/client_app/lib/views/home/history_page.dart
++7cabd78b16f97a285bce2de1839b6ea09322ef37b57c334e05078e7e1f4af6be  apps/client_app/lib/views/home/notification_settings_page.dart
++761b950ac237a27671d314b2581012bc52b7f22ab9e26a3d4547228e12417f2a  apps/client_app/lib/views/home/payment_methods_page.dart
++aba7ecbacf680f88ac66c5403b10617ae2dc0235b16a0cd0ad5a17f36d1abe64  apps/client_app/lib/views/home/payment_receipt_page.dart
++0b9ca6e0385f75063d9e5610c6563f0147710fe2ad191faa55e61f6cd7782a59  apps/client_app/lib/views/home/public_ride_tracking_page.dart
++10a0394cd5549b45f4969525a6d5f4792be41337ef00d405d3d2df1c10b203fe  apps/client_app/lib/views/home/ride_detail_page.dart
++74d7ebfcbc667781c72058c3cf9da3dcbf24411a6cc33912c931c94d4518a72b  apps/client_app/lib/views/home/ride_rating_page.dart
++db826c8c9c0abcadd25c8d5e7246a18286c843aaa597a7d7c11fa257b89d82a4  apps/client_app/lib/views/home/ride_route_change_page.dart
++9234f372056a45d71e882b56d8423d0cd4151fcfb702847cbb5e76b13706547e  apps/client_app/lib/views/home/ride_safety_page.dart
++5c750f03080764b1167ab20f5222c8f1e05ccb272a94a87ac4eb6dffcb326bd8  apps/client_app/lib/views/home/settings_page.dart
++bef24f6ab21b5469b93bad294149841c0cf8520c0c23308f8c3f9ffa74091b4c  apps/client_app/lib/views/home/support_page.dart
++9e7dd0b6cc724c5d20ebd2649ceb23018a46ae0658c08c9ecc6fad960912cdff  apps/client_app/lib/views/profile/profile_page.dart
++a16c6b698e0df934da9c7261b89776579ca8dfbeea860d5cf84138fbba635640  apps/client_app/lib/widgets/app_button.dart
++8fe9587f7b2f3c7e8510fac6038a5b8901bb65ef76e336727e5e64195589d3cb  apps/client_app/lib/widgets/app_card.dart
++8bd796367e74b316e9afa21efd2c3bebc325a646bcb2c53d275b5b9145ffd5c1  apps/client_app/lib/widgets/app_loading.dart
++84d5574897b91ca570300183d99f812485c8f8c5e14b602f9c6b1d26acda5e1b  apps/client_app/lib/widgets/app_map_view.dart
++82435ed0e5366ad020f5686415d68e674e77b8a5e15d88cd0b6dd29f69a4ab13  apps/client_app/lib/widgets/app_skeleton.dart
++d64b867b237d0d69183a49ddb1aa3919e969841b8760b6ca77ebf88a6d3f6d1f  apps/client_app/lib/widgets/app_text_field.dart
++337d6737088cd3258cf7333c7f6ae931f54c7920cc2345b41a915d49521cb9a9  apps/client_app/lib/widgets/bootstrap_error_app.dart
++796036ff43cbd155fd72e8cda68afc1951a3bfa1277fcf4aedc9c9d9ede4b6d7  apps/client_app/lib/widgets/brand_mark.dart
++e23cf66101dc29b8a08d5e7ab93d93f9cd85f4eb1fe58f3861855f423e8c827c  apps/client_app/lib/widgets/draggable_bottom_panel.dart
++7202c15c45b8ee59b7fb60eb7a5cb97bb6e50ada342778b422fcb482ad542ca6  apps/client_app/lib/widgets/empty_state.dart
++b0f793f78b074a4b5f89c44b8c283c02b035cc152506b082207ba130d0add52c  apps/client_app/lib/widgets/location_picker_sheet.dart
++6e665e4fa5bdc8186eda60e9c8e9e5cd6f01d5710cb9aebdaa68220f88234bf2  apps/client_app/lib/widgets/map_models.dart
++f823c106e5b0378c59fc26511a0a7547e8307e51b73d4acadb9bb6f3f202792a  apps/client_app/lib/widgets/map_placeholder.dart
++0dc5fd426736c8cc13032b8e2f2d3fab0bf01800fe7f70978f4b9d01c02339ad  apps/client_app/lib/widgets/mapbox_app_map_view.dart
++44e6f8fc4d66ffa77045c9d8ded8a5dfb4e0dbc4738abbf3944001d7c4bb9c1f  apps/client_app/lib/widgets/native_driver_tracking_map.dart
++8fc8dbf420cf4e730fade8ea3527fb57d2e870f92ff2502858e0962d828b0637  apps/client_app/lib/widgets/ride_cancellation_sheet.dart
++1605e72259e8bf858160b89815db618a85c294be5399c59fc3bd4348d100cfd2  apps/client_app/lib/widgets/status_badge.dart
++4c065ee150fd469efe0a5ec27527c79a5095ac55a14acfd1b24a2d42a9c0f538  apps/client_app/lib/widgets/trip_planner_sheet.dart
++e087a8d00dd121af8fc994a29c43d6aa3015faa6509a86d4db239d567f0a0ad4  apps/client_app/linux/CMakeLists.txt
++4eb17836308c1cd53f6b2bb8edb3b7b30610bff3b1d9df7fecc9317f9109700c  apps/client_app/linux/flutter/CMakeLists.txt
++3602b31bd00c7b9f753d04f5456a707cf886921014a4f1edde16dd54f76ce45b  apps/client_app/linux/flutter/generated_plugin_registrant.cc
++00f93bb5b1faefdede8f6065df327522900fb0b8efee86bacf424fd947ed14bb  apps/client_app/linux/flutter/generated_plugin_registrant.h
++573a330d1babd66efd124c0799270ee1bd6a67e215cfbac3cb6da81ec5da2f90  apps/client_app/linux/flutter/generated_plugins.cmake
++81ecf2604c50f480c23d460b2ddf653ecd39df29cc5b2fe4913f1a59f008a5a7  apps/client_app/linux/runner/CMakeLists.txt
++905b4dfa4eab584c1eb6244899b7d5ef56d0bceaf3bffb5ea335ed7e0ba3c549  apps/client_app/linux/runner/main.cc
++23f3f666e1d634a62edc18a706f5932d9cb3a3f7217f12c4c7c2fc57786dae98  apps/client_app/linux/runner/my_application.cc
++b9be2b58ead9fa2fa3422636120e85ea8ee2a600aa0b42e268cb8ff0ae4b9b5d  apps/client_app/linux/runner/my_application.h
++7e9b3ee3961b7d7718b418ceaed812a5f06a4e4cec894aae712a78e159c32ab0  apps/client_app/macos/Flutter/Flutter-Debug.xcconfig
++7e9b3ee3961b7d7718b418ceaed812a5f06a4e4cec894aae712a78e159c32ab0  apps/client_app/macos/Flutter/Flutter-Release.xcconfig
++af25f18ec0654371a13cd0cc25b616293ab98f6ec1fa9decf55cead44e4b215c  apps/client_app/macos/Flutter/GeneratedPluginRegistrant.swift
++5b9cbdcb563ad8578a99b7c283958490e4af537322e9092fe1efbb3c29ab3e1b  apps/client_app/macos/Runner/AppDelegate.swift
++992ba63d183dfb8f8e3af38ac203d834d23c004da1417c438b4c5a3d7d1d7103  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
++6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png
++15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png
++cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png
++416efd77cde932d42ef34168da24dd428a495b1f4f34bbbd125a18d2add186a2  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png
++ae8c4458e41f1e28b1e851ed87d3268d4a0351ceea427fa2a84cc94ddfb6d4c5  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png
++0a91c6c1bf242e54ee179e34629e9ef3e8a6d286c0fce01e302280a8be9277e6  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png
++6ad229623498e5f1277800db3ab7cb11faf85eb2569e1213f7d8e55003c07b42  apps/client_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png
++776c35481f6581f14148b90071558b25f6ce6262e771988985e9fe8d3e70a472  apps/client_app/macos/Runner/Base.lproj/MainMenu.xib
++862f4dcdb6dda412a067a78e5be7f6eab19f85ee884053dc92721a240d172987  apps/client_app/macos/Runner/Configs/AppInfo.xcconfig
++86be603022e2a385dd7884fce4cc29255676c3dda579d3d4a56c958bf1e57de0  apps/client_app/macos/Runner/Configs/Debug.xcconfig
++d1bf3f0349aadd5c58ee9d46c0ce4ce45467127c438936e9bb481d861d296565  apps/client_app/macos/Runner/Configs/Release.xcconfig
++aa8ded4c14068cb05f51f5446509fe56805cf1e29961ad6d5a97233bb0632bc1  apps/client_app/macos/Runner/Configs/Warnings.xcconfig
++b2aa41d03e18907d360b721b7bb3edb302897c8a3de98ec47b6665033fea0b0e  apps/client_app/macos/Runner/DebugProfile.entitlements
++047f9cb0f1122c04589483beaedbbe23492fdc8946b94e09bb13080736af4f93  apps/client_app/macos/Runner/Info.plist
++8178ad756f958f986f794a8bb06e321a6630ceaaf8f235b3b4ae3936e415dc7c  apps/client_app/macos/Runner/MainFlutterWindow.swift
++c3b881c72aa4cca9cf50da6654c4d675dec929056692af46a6fbecd00aef5990  apps/client_app/macos/Runner/Release.entitlements
++843d62e39bcd9fd3044a872b59a574143d3ac90cdf2fa1119997935c1160bda4  apps/client_app/macos/Runner.xcodeproj/project.pbxproj
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/client_app/macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++cf74c6ec6ca2093f731260e737de817ac29ef084787088a6b960c4fb688b6f4d  apps/client_app/macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme
++706a4c812f2a1e220e6785c27580020d58048e2ae4d30d1280f3c43344ce6b38  apps/client_app/macos/Runner.xcworkspace/contents.xcworkspacedata
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/client_app/macos/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++8a0ff977c64ceac0750fffa48087988b7b4125d1b1c49019221e7fffb574423e  apps/client_app/macos/RunnerTests/RunnerTests.swift
++7ca96fd21c66898363f4783bd8a0fa78d381a0dc04b30bf8272a3d1373269f2f  apps/client_app/pubspec.yaml
++6399d96194d77ee8365005632b695cf2eccadebe4a484944cea2948fb627bdb8  apps/client_app/test/client_ride_navigation_policy_test.dart
++190d87564d73c0fa11f64a9f0c70e8317b2aae10b3cc3d03c4a0e7b45c3f41f8  apps/client_app/test/live_route_tracker_test.dart
++7b2449b123a58a0ebcbd4d4478ddde82a2fc26d001d853b6f9071d101211a47c  apps/client_app/test/widget_test.dart
++d2052ef022de364483e3823043cb6a5be1c3f33217cae65c1a40b48b17669199  apps/client_app/uber_client_app.iml
++7ab2525f4b86b65d3e4c70358a17e5a1aaf6f437f99cbcc046dad73d59bb9015  apps/client_app/web/favicon.png
++3dce99077602f70421c1c6b2a240bc9b83d64d86681d45f2154143310c980be3  apps/client_app/web/icons/Icon-192.png
++baccb205ae45f0b421be1657259b4943ac40c95094ab877f3bcbe12cd544dcbe  apps/client_app/web/icons/Icon-512.png
++d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c  apps/client_app/web/icons/Icon-maskable-192.png
++6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929  apps/client_app/web/icons/Icon-maskable-512.png
++e5593bd9217e818a0e06b318e3d49e2884e4078cf48a175c1447840ab0cc117a  apps/client_app/web/index.html
++5e91f34398efd09b08a2786ceb891b2a7c103ba612a52e3418985f6f63056451  apps/client_app/web/manifest.json
++56c210c0f20792ce32ed440a414bfa09980c43d3f367e5c58e157aa579aad441  apps/client_app/windows/CMakeLists.txt
++bd05e3268b2f246bcbafdb778165fe67a7bafdba04eb73599502563a67b8ae7e  apps/client_app/windows/flutter/CMakeLists.txt
++4f82a8837661cabfe59af15e7b82a81f2571205a97b185ada2612df61e5648d0  apps/client_app/windows/flutter/generated_plugin_registrant.cc
++dbc11635d7b1ba1887adf40df5b83d634e9c3ab0bee34510c71528bb4d73602a  apps/client_app/windows/flutter/generated_plugin_registrant.h
++7c742238b1732224c492dedfae6cf2f526bfc9fa980e4714aab91e5fd68424a9  apps/client_app/windows/flutter/generated_plugins.cmake
++d765fdd05f63ad099e585a2cced0cbff13ec3229b7de68c8681b2107db850089  apps/client_app/windows/runner/CMakeLists.txt
++62160a2212b831e5c515f16529838887d1f9093dc7b5ef32acb1a7aed02d1265  apps/client_app/windows/runner/Runner.rc
++d615eedc06ae37321e59c2c00c7687d1887dcd97904eb7225fafd8dcb5b83da6  apps/client_app/windows/runner/flutter_window.cpp
++0252b804f5da380c7709cbe1daff2b8d18daf6c49d7e6dd43e5af3c99c19f56c  apps/client_app/windows/runner/flutter_window.h
++a6b8c8cb3c636d1fb72ee957395a7d71d3d89c59ae6e96c44c49f914fd5459e0  apps/client_app/windows/runner/main.cpp
++d0e8bf7835468b4b6b1f8f0747f2e8f25c19841f2df2ac60aaa584ddae3aa7c6  apps/client_app/windows/runner/resource.h
++c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8  apps/client_app/windows/runner/resources/app_icon.ico
++639a56233fcd8cbcb8bbefcd93e4680ec2664f32d9acfb3d2ec1d8726a96e090  apps/client_app/windows/runner/runner.exe.manifest
++fbb18524c22593d0ce7869b0733e237be38e668fe045e3023bcf2d0b31784fa3  apps/client_app/windows/runner/utils.cpp
++832e246b6758253f89016fb0374b30791242e97ad950d27fc678b3d9feacfdc4  apps/client_app/windows/runner/utils.h
++4e4f4dcf8e86ea6e097562cb3476039e693449bd8045367538afee579c017511  apps/client_app/windows/runner/win32_window.cpp
++d154cf89ba85f820631a9b5bedacbe64fc5815e428fe6bc5da579ce649f69841  apps/client_app/windows/runner/win32_window.h
++2b5571774b0c456da555889d96c9edd586b76bf57c6037fdc1107d4c5a330095  apps/driver_app/.env.example
++ce00c52ad4416f4e300b194be4a11012f4aaf62620d45fba8e4f02a13971ab73  apps/driver_app/.metadata
++afe1d5ca3c95ce013d2198f9962073fc82e2a3464e467cfc7371e9cb530519b9  apps/driver_app/README.md
++a062123046506a17e2e4649dc18ff0e3b9fabf945d6f5695677319bcb2c442c0  apps/driver_app/analysis_options.yaml
++7e7c2d2eaeb13152069052ee0573885a204f1b3fd42326c0330dd3ea83d407a7  apps/driver_app/android/app/build.gradle.kts
++e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  apps/driver_app/android/app/proguard-rules.pro
++b01a4541a8144c15bc617bab7eb267c99fa1476368fbbda5a12cdbf4e316a34c  apps/driver_app/android/app/src/debug/AndroidManifest.xml
++b0944d1d2dbf57a3d7c6e1c0625355a93dd2a783779f662638ad9b486683656a  apps/driver_app/android/app/src/main/AndroidManifest.xml
++dc7f36572993e119924f3143ae2f39b380435c5e20dbf179af26a8e32109b3c1  apps/driver_app/android/app/src/main/assets/riderx_navigation_car.glb
++6ee046669512242bc133892e44619eaa566d5441499254f21328df6d55ef3d3a  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/MainActivity.kt
++24f24c62089cb90dca0c77de93d1234efb6947446c6a30f06d531ab0f851e348  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
++109e73256429279378c207f6f913c732ea44e63d18931a823deb2c496e9e5d3e  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFirebaseMessagingService.kt
++81b68c72e95eca570824f4a5f47f5f0e83ab04db99c081268671823aca1d0f66  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
++52ec6ec7f8383390eeb9399934b8e0638ad5ce0ca42cb17daf21bac633a162a4  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXMap3DBuildingsController.kt
++8576a8b28c522b6de865c2bc526058349ea761d8677a700c73b961c4dc0d7ed4  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXMapStyles.kt
++20253b9c19afd17a6152d8c277342b85f96d8b3c1ce1a5a2de71ea88a54a1540  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
++c90b67c27aa0b851c4ca9af7179f3e77f05e271238edb13e4c817898d9e26b74  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationOptions.kt
++b753ff3b985db3660ed101d3cea849cb155f0496ad47bc08b1d7e3d707f4faea  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt
++968dcd365779d61f47a46e7dfeb2fa3b4593574079d927fee6c4a0ce4fe73874  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXRideOfferNotification.kt
++81bf8f8cbcc5086671e70993ccdcaef22693fc382f384317db89b44743d1a897  apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXRouteCalloutAdapter.kt
++af6e35a196c05789d7595de60620a4c2eadc046264cfd846c9362285bdc78362  apps/driver_app/android/app/src/main/res/drawable/ic_riderx_overview.xml
++b33a811a4c91e22a092068539b866571f874103112325f460104a680d5fb64f8  apps/driver_app/android/app/src/main/res/drawable/ic_riderx_recenter.xml
++4b0f098d628e1c882f7b5f23402cb0c4b48b7d0679f68337e1ac73cd0d61adef  apps/driver_app/android/app/src/main/res/drawable/ic_riderx_volume_off.xml
++4037bdd14cb16b02f63a76de8f81f299fdb6717edd0828d0f271430902a27474  apps/driver_app/android/app/src/main/res/drawable/ic_riderx_volume_on.xml
++2df60e2cfbee873ce2858088cf003e6b93498f2f568476da437610467ea1a9d7  apps/driver_app/android/app/src/main/res/drawable/launch_background.xml
++71af8caf4d99b6a41db380c83120c7b353d3618694235c7142306a8daba756ec  apps/driver_app/android/app/src/main/res/drawable/riderx_nav_control.xml
++db0c8f3ac0fd12c14ce80723c30022c40dcd1e107b1a0ef17f4c8cc650e91209  apps/driver_app/android/app/src/main/res/drawable/riderx_nav_status.xml
++dca312ec77de83e43ef70a825c299b51451247286c29167d62f19165750b8793  apps/driver_app/android/app/src/main/res/drawable-v21/launch_background.xml
++2edc5686c963d2440403b74b67655244e272e167d36b9d95d7301cbbbe002113  apps/driver_app/android/app/src/main/res/layout/activity_riderx_free_drive.xml
++d55ea0c41f38cd289b04c09b1a5764757ff8901821e8129434d9c48703dcea2a  apps/driver_app/android/app/src/main/res/layout/activity_riderx_navigation.xml
++98b8c43f794d2e718682e435129ee7e10530cab2775ebc7a44852ddde5eb228b  apps/driver_app/android/app/src/main/res/layout-land/activity_riderx_free_drive.xml
++c0f50da285566239d51b46599941c2c3ed44811af0a8ce90225c1a1229cf76e4  apps/driver_app/android/app/src/main/res/layout-land/activity_riderx_navigation.xml
++0256a4c11f6f5d45d80835eb354881c1bd82f980eb75a346ad39f7ac28b66a6c  apps/driver_app/android/app/src/main/res/mipmap-hdpi/ic_launcher.png
++0256a4c11f6f5d45d80835eb354881c1bd82f980eb75a346ad39f7ac28b66a6c  apps/driver_app/android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png
++c47ff0ef478b1d97f109f0b6b726080cd892b47b75abff8577a05d8dc32a98b4  apps/driver_app/android/app/src/main/res/mipmap-mdpi/ic_launcher.png
++c47ff0ef478b1d97f109f0b6b726080cd892b47b75abff8577a05d8dc32a98b4  apps/driver_app/android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png
++0ed3f68be3373eb405d92a65f1fc6384c8348ee657cceaaff1859d213e3608c3  apps/driver_app/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
++0ed3f68be3373eb405d92a65f1fc6384c8348ee657cceaaff1859d213e3608c3  apps/driver_app/android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
++060a57f6828bf5dcc7ba559b9f8cad5fc5b6470b4fccca079121bd3661732e4c  apps/driver_app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
++060a57f6828bf5dcc7ba559b9f8cad5fc5b6470b4fccca079121bd3661732e4c  apps/driver_app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
++34ca1aaf83e208353feabd1a3b2e7d68cbd06ba658211f74cf896d336ec22f1e  apps/driver_app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
++34ca1aaf83e208353feabd1a3b2e7d68cbd06ba658211f74cf896d336ec22f1e  apps/driver_app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
++325d700f77daf5dbe35faaa3a78bfdaa29ed1f76a6bd9c9def0c518a1b5004b9  apps/driver_app/android/app/src/main/res/values/colors.xml
++cf25bd6eaccb125b1d1b7499a328400f9c4256acfe64e7f2351b22dac1513879  apps/driver_app/android/app/src/main/res/values/mapbox_access_token.xml
++fe618bca84a02e84f39039c1fc717f5b559f60ec327fa1335274364e7dc9bb3e  apps/driver_app/android/app/src/main/res/values/native_navigation_strings.xml
++6fa5fb42808da0bff1aedfb511034a2ba9640f25f4e976b4bfd68b917d0cb47b  apps/driver_app/android/app/src/main/res/values/styles.xml
++774ab0a4505b19e962b3aba7e2383c35a4735ee791a21c183c63660a2717c8c4  apps/driver_app/android/app/src/main/res/values-night/colors.xml
++3cba02a34c057825d680bcd4795f089ae02387f07bcefee38b1b6c62f71140e9  apps/driver_app/android/app/src/main/res/values-night/styles.xml
++b01a4541a8144c15bc617bab7eb267c99fa1476368fbbda5a12cdbf4e316a34c  apps/driver_app/android/app/src/profile/AndroidManifest.xml
++7ed9b072e48c67f8615496dc0ce87d35ccedc39d90258d941c9c3d677907bca3  apps/driver_app/android/build.gradle.kts
++16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da  apps/driver_app/android/gradle/wrapper/gradle-wrapper.jar
++b1e65d9c482ae0ea2d6bba5a23688092039e049183d3c35d4816dce5ab86fb29  apps/driver_app/android/gradle/wrapper/gradle-wrapper.properties
++8c571c20e6b82d16e64d0a14320db39367ba7d85af2ecf3100f369459e1c0c8f  apps/driver_app/android/gradle.properties
++ec56c02543666d92d9ac5ae7fcc48f88ce4de0deb8b7f9b39928ca46f68c1b2b  apps/driver_app/android/gradlew
++c13c6e91b9a517783976de213d46398c661ea9e17651376d7301e839eaedcc62  apps/driver_app/android/gradlew.bat
++6e598f452399ed1275c4f35d71ac814649e33dc3cfc343509d6208577c876d1e  apps/driver_app/android/key.properties.example
++0caeb958b16f185305794566b94a7e583ab44e5799a21f84a22a998460119f97  apps/driver_app/android/settings.gradle.kts
++d3a09d4667a85075ff4b597f64992ddcfca25cfd4abfb0db3b057345125928c2  apps/driver_app/android/uber_driver_app_android.iml
++f7a4ec9c0984e924db355a65be5170211ab440c5a3e4f4cfed158e966e4eaec3  apps/driver_app/assets/vehicles/car_top.png
++89d7ad6a76f3d674c239c3d2715fa264d960a0fb698c25ae5986be0b810e85fb  apps/driver_app/assets/vehicles/moto_top.png
++08b469e74e965f599c805df12880a7409c2370f784ddd37975b274ebf9b54e88  apps/driver_app/firebase.json
++5309426f22a74c9135d09de49b310ce7174be4d378af844b70b78c14fa872279  apps/driver_app/ios/Flutter/AppFrameworkInfo.plist
++c0d1da54718e75f2028962b689258ecc741abf7cdaed50483aa5225264d0a7d7  apps/driver_app/ios/Flutter/Debug.xcconfig
++c0d1da54718e75f2028962b689258ecc741abf7cdaed50483aa5225264d0a7d7  apps/driver_app/ios/Flutter/Release.xcconfig
++39ae43e28e470c25c995bc795865bbffc55cad028e918edcf68a6340f5e48647  apps/driver_app/ios/Podfile
++13e99dab5435148efc15d9177ba505da3d24859a6ba663767510622fdf7a97fa  apps/driver_app/ios/Runner/AppDelegate.swift
++5f8b941b774bde4496d73347c1f79cbdd786bb76fbdab9ed1f3f0cb78a0fb0d3  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
++50c1365711ee46cf4b4eadbdbf2c965876539470c2e59e7823f189ef6d638287  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png
++2037f6d7a401ef2302676b3ad5db737e0007c7e1a338902380a0f4414faa7629  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png
++9271fed4942434c44941c4d58476cc2bd24dbcbdb798da72b4f58dd5bee02be4  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png
++68bba98c93de617401a7d666a10f75d38122dac181c810e3c36e4c564f4074db  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png
++382c9483dedea7db5dd1be34c244e289b2df0e13e84f4d00705516be42ecf9b1  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png
++4d73a6c98523edf622b9b737943a07d804e87498788c422e35e2aa8a5814a162  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png
++78f1b4f699eceb66e7a83777aeca83747521734ba3d1caba91a92ebbff53be23  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png
++9271fed4942434c44941c4d58476cc2bd24dbcbdb798da72b4f58dd5bee02be4  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png
++a59ca7cf6a63b002f5fec0d9f2aebc84eb29695280752d005d98e256094d3270  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png
++6849ef88d09439d16edd526ff80485fe9171f67e3e56181edb338cef09cc6b1f  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png
++6849ef88d09439d16edd526ff80485fe9171f67e3e56181edb338cef09cc6b1f  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png
++21a48efdbbb8c4feb6365d18bf8cf7f40a12ee4ad2565ee26ba68dcb3fc2b4b7  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png
++d409b5fea0f96783388ae998beef50b65a3be1c47859bb91171c6f45da15a460  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png
++430a8f39109c1064fe6d8584e98cd95a511a39bdf107412abb7f5d3d9b7a004f  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png
++af5d921a5f322102325acdda4c8b24cc85cd1bc75bf3599aa5b716d773782317  apps/driver_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png
++fbd112a9f3b541a1d811f71ac8e4fe68b6176687d973a5f4d99b7aa4a722e94e  apps/driver_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json
++93ae7d494fad0fb30cbf3ae746a39c4bc7a0f8bbf87fbb587a3f3c01f3c5ce20  apps/driver_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png
++93ae7d494fad0fb30cbf3ae746a39c4bc7a0f8bbf87fbb587a3f3c01f3c5ce20  apps/driver_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png
++93ae7d494fad0fb30cbf3ae746a39c4bc7a0f8bbf87fbb587a3f3c01f3c5ce20  apps/driver_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png
++853ac958e2416fe2540f6f61165283a3618b71a7ba5f85f65ac41c2158dfcd21  apps/driver_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md
++bc3644fbb251ff1e18de25a4932c927850ae1a025be3dd1447940429633fe4b2  apps/driver_app/ios/Runner/Base.lproj/LaunchScreen.storyboard
++dcea4686c02065e56217fd19fcfb73d7509b41872e7486126149d47a18559363  apps/driver_app/ios/Runner/Base.lproj/Main.storyboard
++8f75c44b35057dd0dd5c4761c066251d4e0c105ce85695961461ce9ebef85524  apps/driver_app/ios/Runner/Info.plist
++efe657d8b27f7f8595a0d416bffb33fe7d93bd2869d81f7353b556c439d7a1a7  apps/driver_app/ios/Runner/Runner-Bridging-Header.h
++df2a7292000f99275d1c0985eddb8ebdf9ee0e3d3b05058d60ba0be79acbe15a  apps/driver_app/ios/Runner.xcodeproj/project.pbxproj
++ac28b35c2b940210bec0fff8e424b07fd0efe9112ab178a10533583f251a386c  apps/driver_app/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/driver_app/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++dd64c0308ab2971c456871b990b24a008bdc3ece09833e8dbe9675e33a496e74  apps/driver_app/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
++570c49fd61c67330efb75097018d1b0df0c68d03667631105a5acf5621112b1b  apps/driver_app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme
++706a4c812f2a1e220e6785c27580020d58048e2ae4d30d1280f3c43344ce6b38  apps/driver_app/ios/Runner.xcworkspace/contents.xcworkspacedata
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/driver_app/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++dd64c0308ab2971c456871b990b24a008bdc3ece09833e8dbe9675e33a496e74  apps/driver_app/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
++c0e04141287eb7f9c9f3d31cf5be8cb626a9ea71351206c9121578e8b8f480c3  apps/driver_app/ios/RunnerTests/RunnerTests.swift
++2281f8b95595f26291c54e4f1c4937d8ded41511d6972279176e1d7405087f9b  apps/driver_app/lib/app.dart
++2b2035a52857f2792b2061bcef7d772dda25b93ca8d06c50e70a189625356860  apps/driver_app/lib/controllers/auth_controller.dart
++1aa356b837625c163e3d34f96a242d90fcaac190d3b3c604a195493e2e06a935  apps/driver_app/lib/controllers/driver_setup_controller.dart
++3236ce3a4620e6d5048123315ce770b4f89653584e046be9b35fc6367d9a622d  apps/driver_app/lib/controllers/map_controller.dart
++c656f0516c3474f88c3998cae152c5386defc6e39073f20b7964110e420d17c3  apps/driver_app/lib/controllers/profile_controller.dart
++aa3fe7a61163e9bf77c3fb9cd8b250463793c8ce36617963c3810b6b16b2b53e  apps/driver_app/lib/controllers/theme_controller.dart
++33b220190edf0aa0b19b3636562ed7403e91325fe2e6a0fea8e0e9e1f43f362f  apps/driver_app/lib/core/config/app_env.dart
++138ede29f93e5e3f69d1042a768da74c3d0f4c8d063ab06e1bf09e1ac467d4cd  apps/driver_app/lib/core/config/firebase_options.dart
++4f92000e514dde8d8382d17658bda470844f471d10468dfee773446c34411200  apps/driver_app/lib/core/maps/app_lat_lng.dart
++486e28be97a31eefd2ea2df01c54b5f20bb82bbf60db7a82ad6d47867fd6d181  apps/driver_app/lib/core/theme/app_theme.dart
++7bccfd74998f1e0c2ffc99bf1467fee43db71f82183aa3a6c5736405ea3f2576  apps/driver_app/lib/main.dart
++f5c61e5364c33a2da837041393a3970df0deda7c004cc7726df820651235e976  apps/driver_app/lib/models/driver_document_model.dart
++f753ead9b44746eb99cfb45eab8b97fa804358d1f4135d3a29e74093a6997485  apps/driver_app/lib/models/driver_model.dart
++28f3acb6eace3ca6f8b36d9bda6e7ef9f5e055b52f2b2fcc941f935410fa929b  apps/driver_app/lib/models/map_point_model.dart
++2fcc9cf6e604ba911ff083e3c1fcdc316f87fe78d807ec88ce5ed12533b6dd41  apps/driver_app/lib/models/profile_model.dart
++0de8eb06242df586810d2fa6a2d8c3eb60229a735ead3928aa31eaa56d1bee20  apps/driver_app/lib/models/ride_model.dart
++1129ac560890fafc33087ea91a706d419e3f88bf195be408b5b0d814d9f9f9a5  apps/driver_app/lib/models/ride_request_model.dart
++e4b214f97ef70ad39c20c69f73993fac944f7b7a9946f1bf5e75fc8e26b42d1d  apps/driver_app/lib/models/vehicle_model.dart
++631ea944990fd726e539d936ae3d78e72f25995362c72d13c4b2acf4c620fd78  apps/driver_app/lib/services/auth_service.dart
++c55e6ddd0a081303d1737d2997b047d0318cbc3b078b31af2dbac0237abea0d7  apps/driver_app/lib/services/external_navigation_service.dart
++b37b9e33f081d97d1f1e4a3e74ed4af2bc816c9e5d1829b5124138c5939ba12e  apps/driver_app/lib/services/location_service.dart
++a6c2e40b703804dcf63c8ea13fa6650feb09afb58e51e49cad567d08f09bc39a  apps/driver_app/lib/services/native_mapbox_navigation_service.dart
++ef2f438adda2fcfb998ccacdf7f60c2c9fbfb9aac82b67411e29454656dcf0ad  apps/driver_app/lib/services/navigation_preference_service.dart
++1635647a4d5cf92bc6f8dfe3c73e60eb4039fdb7c9520c18ebe4406a5b76fa88  apps/driver_app/lib/services/notification_service.dart
++d65d58589a897216c91c1f7640c28438a56add28e1811aab80db67ce692cf973  apps/driver_app/lib/services/profile_service.dart
++c4f167a4916e2140ad14b39e9d9e6cda336c2182d4030cb62ea6ac7c6e57cee3  apps/driver_app/lib/services/ride_service.dart
++9fabe53318b2df473efd7a20db6e58f1355356161c6a276069138c9129b6bec4  apps/driver_app/lib/services/safety_service.dart
++df0ae08dc8807d8ce75513f4f946835dc50b23063f75d021bba1a3d490f347b2  apps/driver_app/lib/services/supabase_service.dart
++234c4983aa16b9b23d595d16d9bb573c744f86da71ae837fb737242953969938  apps/driver_app/lib/utils/live_route_tracker.dart
++7b69d40f7e296900165684c51e1e6763ec6b231af27c167aa81999574a5c956b  apps/driver_app/lib/views/auth/forgot_password_page.dart
++5a80b1cf0675451454b3b0793dccb4381a2a9f746222b402dc9be5d48e7967b3  apps/driver_app/lib/views/auth/login_page.dart
++301b317b7cf57ce8c84b43ce6eab497fbb076b1141fff265e064875b8006d1a6  apps/driver_app/lib/views/auth/register_page.dart
++2686c5c81ccf3ddab91841aa40a6f309dbbc1bbc6831e33e194023e1ae409ab7  apps/driver_app/lib/views/auth/splash_page.dart
++c8e4b818d27e2097493912577a46411750fce43bb160865e4f06ecb8e988dc44  apps/driver_app/lib/views/home/client_home_page.dart
++7b667f18d85904b7a711f69871725d37a148b885629cd504406eeaf29c27daa4  apps/driver_app/lib/views/home/driver_account_page.dart
++c4d66a568e47a399784c0bdd816e34250ffdd0348ce5d6897618b0d76ecf8650  apps/driver_app/lib/views/home/driver_discover_page.dart
++32f52215739a8f9e75f3da88ccd0022645b2122fbd4937b4e74368f43697b681  apps/driver_app/lib/views/home/driver_documents_page.dart
++7a007f48270ca269468073aa82b52368c6eb88de37be2941ccd8371951e023c7  apps/driver_app/lib/views/home/driver_home_page.dart
++0dd7454b27b9cc9a623b23a4f5c3ecc71dccdb62221920fc04515a7e6a1d8a2f  apps/driver_app/lib/views/home/driver_inbox_page.dart
++c6a27395d5c3ba3e818b1171c3d9788c0c9435246b399be67271ab7075bfc4a4  apps/driver_app/lib/views/home/driver_menu_page.dart
++7c73d092f11ab7e3123ceba763cb1d39ff4b9ce86d348b5101faa15f3f5581a7  apps/driver_app/lib/views/home/driver_profile_edit_page.dart
++b0a9eda4ee58f86e70851559fe28ef26605bc8502cccfd37b78a59be92e0c25d  apps/driver_app/lib/views/home/driver_ratings_page.dart
++581702b31466b0b10dfcf5253c4c942165c76c886faa3076184487e9f62323c4  apps/driver_app/lib/views/home/driver_safety_page.dart
++355aaf7093c38536828b356bda4de19d90e93104a057b93bbec07ee689c77359  apps/driver_app/lib/views/home/driver_vehicle_page.dart
++3f98617e382a6579f02a6ceca7ca751061f2c67d5b09059059e984554836c96c  apps/driver_app/lib/views/home/earnings_page.dart
++21dd2883c91adfc872e2a22f812b433c4601080c6ddb641726107ec6348da202  apps/driver_app/lib/views/home/history_page.dart
++ca4030189ded87e852d2008c5f68ee157a7db5a50e24aabbb6ed549f5dcc5cdc  apps/driver_app/lib/views/home/settings_page.dart
++449f035c0a6c0f2d582c4f3e475964c11f43d24cb9104f3fb9e90f2b9f862efe  apps/driver_app/lib/views/home/stripe_connect_page.dart
++07d046298f8c54acb300e861312ad179b77601c6aeecf51605f130e92de4f02a  apps/driver_app/lib/views/profile/profile_page.dart
++a16c6b698e0df934da9c7261b89776579ca8dfbeea860d5cf84138fbba635640  apps/driver_app/lib/widgets/app_button.dart
++ebe9046b1efa6c88c8da7c7572e6a8d9491dd5d025166b475cfde17e60cacf20  apps/driver_app/lib/widgets/app_card.dart
++8bd796367e74b316e9afa21efd2c3bebc325a646bcb2c53d275b5b9145ffd5c1  apps/driver_app/lib/widgets/app_loading.dart
++cc2475a0fe40503b2cde9218a3f9bf391241c21ea92f378eccfb8e8793889358  apps/driver_app/lib/widgets/app_map_view.dart
++82435ed0e5366ad020f5686415d68e674e77b8a5e15d88cd0b6dd29f69a4ab13  apps/driver_app/lib/widgets/app_skeleton.dart
++44e428e9917c946e5df993c2d6e6e7164d5bc3ebdc36cf941cbe56eaf81d260e  apps/driver_app/lib/widgets/app_text_field.dart
++337d6737088cd3258cf7333c7f6ae931f54c7920cc2345b41a915d49521cb9a9  apps/driver_app/lib/widgets/bootstrap_error_app.dart
++796036ff43cbd155fd72e8cda68afc1951a3bfa1277fcf4aedc9c9d9ede4b6d7  apps/driver_app/lib/widgets/brand_mark.dart
++e23cf66101dc29b8a08d5e7ab93d93f9cd85f4eb1fe58f3861855f423e8c827c  apps/driver_app/lib/widgets/draggable_bottom_panel.dart
++7202c15c45b8ee59b7fb60eb7a5cb97bb6e50ada342778b422fcb482ad542ca6  apps/driver_app/lib/widgets/empty_state.dart
++6f85ffec08eeb4c0f7654bfede24f2e3996ffec406eacbbc6c2d4b011dc485ed  apps/driver_app/lib/widgets/incoming_offer_layout.dart
++05cddb6b7769cfd9d73330cdfd7994814763bc240ed00fb9aa23c16f16fd5da8  apps/driver_app/lib/widgets/location_picker_sheet.dart
++c58f706f9818cca2c463637fd8cb4229cac3f884c1e65fab2e4116caf7eb4586  apps/driver_app/lib/widgets/map_models.dart
++7f6d5d0dc2b37b0dc6aa57828bdd664a5bc8dfd12a4829c40a547dc6d1d63d2a  apps/driver_app/lib/widgets/map_placeholder.dart
++326ae12420b88a878f50232cdcdd7babca8b4b61f395b7376728a71f7ccc8396  apps/driver_app/lib/widgets/mapbox_app_map_view.dart
++350ecc9cfa16d99c2604d0bbce8d4714366b45e0829eaf57b936034c3c595a27  apps/driver_app/lib/widgets/native_free_drive_navigation_map.dart
++ebc76e6474228e967b0994049041748f9baa60134afdb1da98be32e9bc5a2b11  apps/driver_app/lib/widgets/ride_cancellation_sheet.dart
++1605e72259e8bf858160b89815db618a85c294be5399c59fc3bd4348d100cfd2  apps/driver_app/lib/widgets/status_badge.dart
++e3282b4556ef6981716feb28c61fc77f4a16c049e76f655b8e0be6873c986683  apps/driver_app/linux/CMakeLists.txt
++4eb17836308c1cd53f6b2bb8edb3b7b30610bff3b1d9df7fecc9317f9109700c  apps/driver_app/linux/flutter/CMakeLists.txt
++3602b31bd00c7b9f753d04f5456a707cf886921014a4f1edde16dd54f76ce45b  apps/driver_app/linux/flutter/generated_plugin_registrant.cc
++00f93bb5b1faefdede8f6065df327522900fb0b8efee86bacf424fd947ed14bb  apps/driver_app/linux/flutter/generated_plugin_registrant.h
++573a330d1babd66efd124c0799270ee1bd6a67e215cfbac3cb6da81ec5da2f90  apps/driver_app/linux/flutter/generated_plugins.cmake
++81ecf2604c50f480c23d460b2ddf653ecd39df29cc5b2fe4913f1a59f008a5a7  apps/driver_app/linux/runner/CMakeLists.txt
++905b4dfa4eab584c1eb6244899b7d5ef56d0bceaf3bffb5ea335ed7e0ba3c549  apps/driver_app/linux/runner/main.cc
++859e894d7e289cffe222c3f87fe9a8585979851a8376cc97e646b494bc9b472f  apps/driver_app/linux/runner/my_application.cc
++b9be2b58ead9fa2fa3422636120e85ea8ee2a600aa0b42e268cb8ff0ae4b9b5d  apps/driver_app/linux/runner/my_application.h
++7e9b3ee3961b7d7718b418ceaed812a5f06a4e4cec894aae712a78e159c32ab0  apps/driver_app/macos/Flutter/Flutter-Debug.xcconfig
++7e9b3ee3961b7d7718b418ceaed812a5f06a4e4cec894aae712a78e159c32ab0  apps/driver_app/macos/Flutter/Flutter-Release.xcconfig
++512b12df6b6220d9beecb04b47e6271607336175f8c8b1228f6d9a40ca0bb9f2  apps/driver_app/macos/Flutter/GeneratedPluginRegistrant.swift
++5b9cbdcb563ad8578a99b7c283958490e4af537322e9092fe1efbb3c29ab3e1b  apps/driver_app/macos/Runner/AppDelegate.swift
++992ba63d183dfb8f8e3af38ac203d834d23c004da1417c438b4c5a3d7d1d7103  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
++6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png
++15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png
++cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png
++416efd77cde932d42ef34168da24dd428a495b1f4f34bbbd125a18d2add186a2  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png
++ae8c4458e41f1e28b1e851ed87d3268d4a0351ceea427fa2a84cc94ddfb6d4c5  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png
++0a91c6c1bf242e54ee179e34629e9ef3e8a6d286c0fce01e302280a8be9277e6  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png
++6ad229623498e5f1277800db3ab7cb11faf85eb2569e1213f7d8e55003c07b42  apps/driver_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png
++776c35481f6581f14148b90071558b25f6ce6262e771988985e9fe8d3e70a472  apps/driver_app/macos/Runner/Base.lproj/MainMenu.xib
++faeeb2ebe4a7c042528738be5b0c16256b3cf4f87530be2cee9d081a328c1bca  apps/driver_app/macos/Runner/Configs/AppInfo.xcconfig
++86be603022e2a385dd7884fce4cc29255676c3dda579d3d4a56c958bf1e57de0  apps/driver_app/macos/Runner/Configs/Debug.xcconfig
++d1bf3f0349aadd5c58ee9d46c0ce4ce45467127c438936e9bb481d861d296565  apps/driver_app/macos/Runner/Configs/Release.xcconfig
++aa8ded4c14068cb05f51f5446509fe56805cf1e29961ad6d5a97233bb0632bc1  apps/driver_app/macos/Runner/Configs/Warnings.xcconfig
++b2aa41d03e18907d360b721b7bb3edb302897c8a3de98ec47b6665033fea0b0e  apps/driver_app/macos/Runner/DebugProfile.entitlements
++047f9cb0f1122c04589483beaedbbe23492fdc8946b94e09bb13080736af4f93  apps/driver_app/macos/Runner/Info.plist
++8178ad756f958f986f794a8bb06e321a6630ceaaf8f235b3b4ae3936e415dc7c  apps/driver_app/macos/Runner/MainFlutterWindow.swift
++c3b881c72aa4cca9cf50da6654c4d675dec929056692af46a6fbecd00aef5990  apps/driver_app/macos/Runner/Release.entitlements
++57699202ef2ae7a8d182c88239551b4a043373fa835120c8cf31b41db2a7c0d1  apps/driver_app/macos/Runner.xcodeproj/project.pbxproj
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/driver_app/macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++8c142eb54ea04c17a078f2583dd327c7eb646ea26d52aa1743e91d2a117ec63f  apps/driver_app/macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme
++706a4c812f2a1e220e6785c27580020d58048e2ae4d30d1280f3c43344ce6b38  apps/driver_app/macos/Runner.xcworkspace/contents.xcworkspacedata
++d557c2c32fc6258ec28981fa45dc847b76c9968beb90a2e26d13ef9c4ea45c30  apps/driver_app/macos/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
++8a0ff977c64ceac0750fffa48087988b7b4125d1b1c49019221e7fffb574423e  apps/driver_app/macos/RunnerTests/RunnerTests.swift
++f336ae5fd8e17b114356e2202bbd9b859a44019ce7f0669990fca73f0fc65a4f  apps/driver_app/test/incoming_offer_layout_test.dart
++76834aa20f68f31d27e9c555b35db67823ff12f3c078635a1859330a57675799  apps/driver_app/test/live_route_tracker_test.dart
++1e17d568b12830c31c3b608eb4572c5f48ea51fd6fd63263f9380a988a2834fb  apps/driver_app/test/widget_test.dart
++d2052ef022de364483e3823043cb6a5be1c3f33217cae65c1a40b48b17669199  apps/driver_app/uber_driver_app.iml
++7ab2525f4b86b65d3e4c70358a17e5a1aaf6f437f99cbcc046dad73d59bb9015  apps/driver_app/web/favicon.png
++3dce99077602f70421c1c6b2a240bc9b83d64d86681d45f2154143310c980be3  apps/driver_app/web/icons/Icon-192.png
++baccb205ae45f0b421be1657259b4943ac40c95094ab877f3bcbe12cd544dcbe  apps/driver_app/web/icons/Icon-512.png
++d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c  apps/driver_app/web/icons/Icon-maskable-192.png
++6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929  apps/driver_app/web/icons/Icon-maskable-512.png
++61f2379235fb7a27cffd63f09188b81c91d03f02f3f3441226535c58d6179d04  apps/driver_app/web/index.html
++a01c59aa336cb929ea58605a72fb970caac08e3ebca0526a8d0591bbcc6d6d74  apps/driver_app/web/manifest.json
++d94407e85c1455295d2b3f45261f77998dcb763e6a7ba6e3e8314b2e8c3598e6  apps/driver_app/windows/CMakeLists.txt
++bd05e3268b2f246bcbafdb778165fe67a7bafdba04eb73599502563a67b8ae7e  apps/driver_app/windows/flutter/CMakeLists.txt
++aa8272f4123fdf21e71ce7dc6d87dd138cd068f6f947032e49957e0875ec6ad3  apps/driver_app/windows/flutter/generated_plugin_registrant.cc
++dbc11635d7b1ba1887adf40df5b83d634e9c3ab0bee34510c71528bb4d73602a  apps/driver_app/windows/flutter/generated_plugin_registrant.h
++885430bed771abc8bec32960a37e4ff85cb3ae508bce4d5c2a813f1ddef315e2  apps/driver_app/windows/flutter/generated_plugins.cmake
++d765fdd05f63ad099e585a2cced0cbff13ec3229b7de68c8681b2107db850089  apps/driver_app/windows/runner/CMakeLists.txt
++398e2397c816e0660d1186c93a71f92665aca6b6f0afa801973f7e5cb25b6c40  apps/driver_app/windows/runner/Runner.rc
++d615eedc06ae37321e59c2c00c7687d1887dcd97904eb7225fafd8dcb5b83da6  apps/driver_app/windows/runner/flutter_window.cpp
++0252b804f5da380c7709cbe1daff2b8d18daf6c49d7e6dd43e5af3c99c19f56c  apps/driver_app/windows/runner/flutter_window.h
++f8708ff70d31d43d9661b61a4667f97d339fa4fb77035de4f9dfd6af458be4a1  apps/driver_app/windows/runner/main.cpp
++d0e8bf7835468b4b6b1f8f0747f2e8f25c19841f2df2ac60aaa584ddae3aa7c6  apps/driver_app/windows/runner/resource.h
++c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8  apps/driver_app/windows/runner/resources/app_icon.ico
++639a56233fcd8cbcb8bbefcd93e4680ec2664f32d9acfb3d2ec1d8726a96e090  apps/driver_app/windows/runner/runner.exe.manifest
++fbb18524c22593d0ce7869b0733e237be38e668fe045e3023bcf2d0b31784fa3  apps/driver_app/windows/runner/utils.cpp
++832e246b6758253f89016fb0374b30791242e97ad950d27fc678b3d9feacfdc4  apps/driver_app/windows/runner/utils.h
++4e4f4dcf8e86ea6e097562cb3476039e693449bd8045367538afee579c017511  apps/driver_app/windows/runner/win32_window.cpp
++d154cf89ba85f820631a9b5bedacbe64fc5815e428fe6bc5da579ce649f69841  apps/driver_app/windows/runner/win32_window.h
++48c33418ca7e3f7489e2ec1ae185ef8986eab6a38107195ecf44e23d677d8d04  apps/admin_panel/.env.example
++ce13f43fb5273cb7d5cbb6fe2d81c07cf79107d5fccdfd46673112ee6add3c02  apps/admin_panel/index.html
++b266922d124dfc2525ab2cf29aee701ee69405be7e918ebe83f4abf91099f755  apps/admin_panel/public/admin-icon-192.png
++224528218c46a14051880275c9fef7b33e82b6e632257377690a3aa812fbaebc  apps/admin_panel/public/admin-icon-512.png
++8cb9c50214ab834e188c4e0eeebc7f45a3adcd6ef5e23ffe748436b891bd8080  apps/admin_panel/public/apple-touch-icon.png
++3c597b58a473a114f9b1540386fff57eea6cc580c0f8309ab1e8406b48e8a0e6  apps/admin_panel/public/favicon-16x16.png
++842694680d69876cc986314eb007e87a3c4b172915e94295e5e11efa8669fc88  apps/admin_panel/public/favicon-32x32.png
++799cdecb9d4a2bb5c7c26c69fa98d2591d562a49f4731a084ef3c64804d3e108  apps/admin_panel/public/favicon.ico
++ef2c69a4ec4a11b8062235c3361905818aed910a39d8d0210fda075839eed97e  apps/admin_panel/public/riderx-admin-icon.png
++4d51fe947dddb4e168f45f65f62f7b36a4011dda633f173cc6680b3502610bd4  apps/admin_panel/public/site.webmanifest
++871c0fb9b1439f55e816b8667a5a93dbe0e776d49301685ddc624311123f2082  apps/admin_panel/src/App.tsx
++bc11566bf786cc7c5df21e7a733fd649c03352a70e9457a0492dc535cdeb5929  apps/admin_panel/src/components/AdminLayout.tsx
++6fce660e3ec648b11448a34f97a507840cdd1c09f4ae59abe1b441271710db72  apps/admin_panel/src/components/DashboardCard.tsx
++f46de5ee18be7c3df90ec5f0cfe2b1a002ed02cb448a3f7c36875541b68a29f4  apps/admin_panel/src/components/DataTable.tsx
++0238c9c8a087ba868e69043534a92de24a1d079389186b6821fd3e46ce98da1f  apps/admin_panel/src/components/EmptyState.tsx
++6e8fcac093be4f3311e241ba60f0fa7a3adb3921fe2bab9cb684ee4421a9ba0f  apps/admin_panel/src/components/LoadingState.tsx
++41128a57d642dc7b56c2ee21a246b782b6a4c2dce8ca4271b337087fe2c7aba3  apps/admin_panel/src/components/Sidebar.tsx
++6abbc4fb2418559533904806d2e9998c027726bef4e1a25c8b066201eac8a7cc  apps/admin_panel/src/components/StatusBadge.tsx
++ae2bb1123298e515e746800d55a69098db947be3019636fa6cb9b608f5cc0254  apps/admin_panel/src/components/Topbar.tsx
++5658a6129d647e51a0ec207b1bf4244b4249d26d61eb8572622cf8a1677b6931  apps/admin_panel/src/components/Ui.tsx
++129b78445c2a3a60a79930a36e70661fb72d16a0b499f0f54398b60f5b7404c7  apps/admin_panel/src/controllers/adminController.ts
++f67db4451c04eb76309b5673b3ce91f15086f3e641cf16ea0ef1b971b71892d6  apps/admin_panel/src/controllers/authController.ts
++7faa0f36f4e5c5b6ba18f0d4aa8128a276060910446c3740b197ab0ec735c015  apps/admin_panel/src/controllers/driverController.ts
++23a7fc4954fa50fe5f1eda96f92901a785e1378f7f2ef5a045a048c9215c9b30  apps/admin_panel/src/core/config/env.ts
++76516838d58de637472f0da49e8e7b06c2804f22ba609ad9cc2ab5504584ac72  apps/admin_panel/src/hooks/useTheme.ts
++40bd8ffd705d808794b368adbc065c541ef5e76fb648cd7298ea6289acd5578a  apps/admin_panel/src/main.tsx
++ac236fc959a741fb174f158af78b7f0fe85eac922b8eb98a7bafad766ad0ea67  apps/admin_panel/src/models/driver.model.ts
++19e57b0a47e30bc5f1876067bf954f87070c096e4ded8496152dbced0c06ec58  apps/admin_panel/src/models/profile.model.ts
++766cd773b57a09076c70766f39147655085ca564c76515f0e24cf9a854b30b69  apps/admin_panel/src/models/ride.model.ts
++82cf19d1bcfa7f510f09dcd725a8d72d34bc99ec1e24763a80e9360fad55ad1c  apps/admin_panel/src/models/vehicle.model.ts
++ebd2df489e9101323742015c448dd2a7017070c08971b93077b19c9b8410b2ff  apps/admin_panel/src/services/authService.ts
++2b218f8c5d3ebc2b4f93f4b740fb3a93a795fd861f212586e295dc515702c8dc  apps/admin_panel/src/services/supabaseService.ts
++de502db0662c91b48c8b666978cc1a205c480d46e5c787458eff116b78f30a83  apps/admin_panel/src/styles.css
++01a1930cfef1a5af682b628246bff151b384afa05cc6b9c1794b369e7b70ac7f  apps/admin_panel/src/types/admin.ts
++0bee7b248dc0b5c8799d34a636abc32d744346b7d7957bcc0f8bb11afc5e1ca4  apps/admin_panel/src/views/audit/AuditPage.tsx
++95d66af68b7893a6160eb76cc8636dcc7ed2a9ec119c127de671331e825f25ec  apps/admin_panel/src/views/auth/AdminLogin.tsx
++a2e7ccd6c478ff5f4265e44b54b70d5b6423e0d9c2d83d37a6cdb8f938e2af50  apps/admin_panel/src/views/clients/ClientsList.tsx
++c0147a55adbc21b60139d0a6b93acde539276bca1132c3551f62aebac944cc94  apps/admin_panel/src/views/clients/ClientsManagement.tsx
++6d25d4a51c5ee312e456b0991110c0b92734ab79c89fc8d21d0fcb25af40f07b  apps/admin_panel/src/views/dashboard/AdminDashboard.tsx
++5c0e605fc148b25ed4cfead342d49d71d0a25376d81e58ed2fbab7bf1e586476  apps/admin_panel/src/views/drivers/DriverDetails.tsx
++ef032e7ea4645c35ee9ea26915c777825aec82dd725ae9ad921cea9c2d4d21ae  apps/admin_panel/src/views/drivers/DriversList.tsx
++1f43ac7c8c98c0301ae8dfba97970c74df854cf9178ff337a46110a5bde81e37  apps/admin_panel/src/views/drivers/DriversManagement.tsx
++2f10f6dc68f939059436ae030d67405bff408bee13a9c2ca8c0b29eec5f8be88  apps/admin_panel/src/views/finance/FinancePage.tsx
++6ff5f024fbfe9d0d43481edc8fbaa1c0ebabe782d7a585ddf7f9adced2a3b0b7  apps/admin_panel/src/views/map/AdminRealtimeMap.tsx
++b40513043a33823d49226cdbb7aa37873a24687b785035fda472c7318e599d81  apps/admin_panel/src/views/operation/OperationPage.tsx
++19a862b6a90a087b66c6b34cc3a0144d724183c4b552ae4893a97e240fe2c171  apps/admin_panel/src/views/ratings/RatingsList.tsx
++c81c52445aa39f57e31231bb9628cbc7046a4c7734c212568247b65da58a9250  apps/admin_panel/src/views/ratings/RatingsManagement.tsx
++9fa45e9f924a101d4dee1068a5aefc5754d81232396af5918b7c3cb55a26c020  apps/admin_panel/src/views/rides/RidesManagement.tsx
++b03e21d28ea0f490ddb4940c9874e1da3a33abdddcb2003771cce0328bc7bb24  apps/admin_panel/src/views/safety/SafetyOperations.tsx
++69ee8e4296d3775231a3754dcf6c3e6b47106f0e4930e039c6ac400364ea4435  apps/admin_panel/src/views/settings/FareSettings.tsx
++8c733d8a9baf16d4deacf6c89f283ded3db82afce6125e136da23600b256f218  apps/admin_panel/src/views/settings/OperationsSettings.tsx
++290033173ca8e000a2c2d2ffb0fa1b4e12c20f4bcda5e38783b10f961391ad7c  apps/admin_panel/src/views/settings/RegionMapEditor.tsx
++050cb864abbec306bf3559284489306573b2c4f17eab341a26925752ea65b77c  apps/admin_panel/src/views/support/SupportCenter.tsx
++397a5cc2bfac6100ff629d51d1f305c29e5cdf8fdc38691edd9643b2cf3a2ac3  apps/admin_panel/src/views/support/SupportTickets.tsx
++65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5  apps/admin_panel/src/vite-env.d.ts
++5003425dee4f11ab5483569b9c5278b9de90d03e39ba53fd7d18811264eb4e7d  apps/admin_panel/tsconfig.json
++0709465427668ae85ef999f63762d7a06fd92962363fe8cc142ad656d3548115  apps/admin_panel/vite.config.ts
++ececc576bfa263ac4a26749632978ee8549d2731e5c642e54491394988f25510  supabase/.env.mapbox.example
++775488376fb019fd216fd66a53b230d41ef7a08626b44bd158f325a546d78d36  supabase/.env.payment.example
++e4545bd6488e78674d726d9006ac1bd5af7ff4a6d081eeeaa91aba44d54f07cc  supabase/.env.push.example
++429c8584c235bc84785faaefe4cec156787092e53483c32fa877d907c74a9db1  supabase/config.toml
++14d3ef67b53ea301740832ee59715130e13ddfb6cce55216d8428b95dfb3edc9  supabase/functions/_shared/client.ts
++0b07486d3cba6e945820af8ca2421735eca9f646cf73e57f99b2f1a69a1d5c0b  supabase/functions/_shared/cors.ts
++f1b8eee31ee0e4645f069cfaa91f0ffff2728e2dec2c2646830014e9b6acc86d  supabase/functions/_shared/payment_refund.ts
++a9e3d98f24cf752dea44b31e3a6d695d69cef746e3d69323e7a25f785e649ea4  supabase/functions/_shared/push.ts
++655fefad06e64897a6b77b8debe4b2759db159e68ba545e5d183d70dc45032e9  supabase/functions/_shared/queued_ride.ts
++110fdae6ebe5401fcfc87332a02465ae8b7c78a9663e9997e5e931ba14130bd3  supabase/functions/_shared/stripe.ts
++848cf3ed16fcbefa1b716de18df9d396a48c12bcd391ba8a18e9f6c9604f7449  supabase/functions/_shared/stripe_connect.ts
++5a3eec8a402d489ac7f44cc9dca35b6d61a90003bd5d932a7de4755b3ffd95d4  supabase/functions/accept_ride/index.ts
++c4c417d3ec57a3ada95c0b60d9a94b0a6fae4199e97ab0d37ffe88d2d8345f68  supabase/functions/approve_driver/index.ts
++51a3f82d1def8d9a25f6e4af86df024311d2bc9db815d8572c85ad6b23f10ff6  supabase/functions/cancel_ride/index.ts
++3a682143596314de394b772769a28cfaf4ec5ae1b38f8fcc841fdc52d175e493  supabase/functions/confirm_cash_payment/index.ts
++8b42e00d341f4f9cac17528f0606736b0f4df2ef6b99ffdf204974c5d032f953  supabase/functions/confirm_driver_payment/index.ts
++c8203b1032fadf51e9a79544719768ce00ff04b8032c20da4f5c8907b19135c6  supabase/functions/create_payment_checkout/index.ts
++13c08a4979265b0b6ea9bb2afb9bb28af80d45e7da16e88dd822b97ea000b62e  supabase/functions/expire_ride/index.ts
++8d36694b3763927dda491f97f0323ca07bf7250426edacfe23b34fe99d495c91  supabase/functions/finish_ride/index.ts
++637f61230de8afc38a5ead9d6b0fcd2da9aa8bb5c9f7ab81dae69ba3c92691e8  supabase/functions/mark_driver_arrived/index.ts
++a3b36b433cc04bd30cd68da527390fc8a3f560f636109ab64c4e7862c2caf72d  supabase/functions/places_autocomplete/index.ts
++cdefbf0fb5bbe708d9e2da609eeed9e700398ba70f28853c7df246934bbbb480  supabase/functions/process_scheduled_rides/index.ts
++0896193492abe5aa81a70f9e18f81017203f18d52e37e33984c62b574da49ecf  supabase/functions/refund_payment/index.ts
++3c94e25d8c38f4fa3451b7a91b117ac480b2a695b0f34a9b287f83d36de7ad50  supabase/functions/request_ride/index.ts
++cab4a1ea4124ae2ac17a1b78dcfef432b1d695142488e7b8cac4c8f9865bc6e9  supabase/functions/respond_scheduled_ride/index.ts
++c759704061ad2676d8bafb42cb630cbedb7b7c1d008f868cd9d306464836f946  supabase/functions/route_directions/index.ts
++ae2c64423edd44ff7c0c6b4b9b91fa733a1715c0c52b30f32267fad5713c362b  supabase/functions/start_ride/index.ts
++63be28ae7165c7883a140fba6c0db62a1d1ddc25c3f19bdca5f5a7d39c33cd80  supabase/functions/stripe_connect/index.ts
++e10f2b36aa1a57d35be503b23053751fe290359ddee7c02be65941a9cc0ab22e  supabase/functions/stripe_connect_return/index.ts
++fc8bcc2531d7f78c775424c45ce6057574bdbed58eda93aa20553adf94987107  supabase/functions/stripe_payment_webhook/index.ts
++20b33408b6b5ac38a55082bdbaf790e84864dae3b56a61dc2272497eac7bf4b4  supabase/functions/test_push/index.ts
++cf9598ac7d5990ce085c167e83e063d6ef6210d7c68eaeb4be163361c0e01123  supabase/functions/update_driver_location/index.ts
++68fcfd94517e3dc51517ee6cea04df602defe447255f6d9c1ee4b5967d374ccd  supabase/functions/update_ride_route/index.ts
++1e1aeca7c0db583f55ab6c339c8e62412cd818198bf1a01acea8ce50ce38a34a  supabase/migrations/001_initial_schema.sql
++4a531340be5e95f715869bfcb87df51e675d03c58c756ccde7b8c1e14c8db8ee  supabase/migrations/002_realtime_rides.sql
++1ede0e38d38ae9b6219e8d5c46a811caf82dc55eb4e724b65222246c0360346e  supabase/migrations/003_fix_uuid_and_default_fare.sql
++68064c8ec40cfd61e139a7053a10c3a10d13803f76ef377757df36466a302c32  supabase/migrations/004_active_ride_restore_and_driver_test.sql
++449cf5d55838416e0832aaedd7a72f5036097a00ce8f728212e9110f187de487  supabase/migrations/005_matching_places_categories.sql
++0f31c1d80de5d9b722a390843e09446d9bce944ecb7965090a5207b481c4bd23  supabase/migrations/006_search_expansion_5min_matching_fix.sql
++c43b3585fa5e0a655c1619427e631a598759d9cf647321e297479fa8a5f35a41  supabase/migrations/007_matching_inbox_reliability.sql
++46deee5ce365714f897e8a4213d8fa9f3a0d0e83808a7fc536b935151d792a33  supabase/migrations/008_payment_rating_support_history.sql
++87efeda9851dd421a16b17a2be0456e1d007b20d418b5fbd33ce5e7e26efa416  supabase/migrations/009_map_theme_offer_queue.sql
++2a3e0f279cee49776538e967d86dd5e0edf910d0a7c1900b9672c95f8d675653  supabase/migrations/010_live_driver_tracking.sql
++0f28c32caf1ad73010aa97540dc830530d683c7939c64ec2e7bba75e425ed86a  supabase/migrations/011_driver_functional_setup.sql
++8d3b31e549d61534270721f6e3da17c7ecd010eed1c7c226ce0fd0dfd9382145  supabase/migrations/012_end_to_end_ride_flow.sql
++4d072e742b9cd28df9ac56a816f47dc6b9ef3c56944b8d13d6671586fd694067  supabase/migrations/013_map_snap_online_fleet.sql
++b0dd5f540067b3c287a8fd4e963f790562fc07b0ecd23ef554a6a286cb216f2f  supabase/migrations/014_security_cancellation_protection.sql
++c30975a5b8720398641dcb4dcc292468427d546f0b3ca0f9f2b419da00877a57  supabase/migrations/015_admin_complete.sql
++0a8563d638de03b8174f684ca878d977ed634166d76f6c70732e0ff71c771a6e  supabase/migrations/016_fare_single_source_sync.sql
++231a716bb7be82ae06c39b7c60ab06bd501191ed631fb50dfda5f3b1f34021be  supabase/migrations/017_operation_regions_single_source.sql
++b9c3312684a5a79e6c738a8d37d3c3e3a1ba41a9327bb58026aaff2c9c26055e  supabase/migrations/018_push_notifications_fcm.sql
++cd9bed8bfd1c26710fff48697ea4685351dadcbb8915959bc9887ecf159742d2  supabase/migrations/019_share_token_and_mobile_ux_hotfix.sql
++b3b01245aca12f5d9e312a663b0b6a23b6bb01aa673054f41d38c9fd3334e1ac  supabase/migrations/020_stage10_real_payments_early_finish.sql
++aaf2ab31e4ddfeac8518d45ca72dc61766dfce6124363d9b5e75859dffcc19b7  supabase/migrations/021_stage10_prepayment_and_automatic_refunds.sql
++a9675a4779197d914bd2ce7b5f956d57a671bf56f03a9141e8433fd0fef1e348  supabase/migrations/022_stage10_2_hybrid_payments_driver_matching.sql
++684c189987effc29b6c2bb61f2881cf454e3a73ad6200ec58c9220bd619b81e8  supabase/migrations/023_stage10_3_legacy_payment_recovery.sql
++0c40cfda485b487c767c47354af3163e216f302cc54e3a426381f38dd6e656aa  supabase/migrations/024_stage10_4_disable_postpaid_online.sql
++787dc900fba6fcdbbba576fea546201fb460e7d297211b1cb5a765ab17a0313c  supabase/migrations/025_stage10_5_transparent_checkout.sql
++b2ce7d1c7f460e01e7553b190fb305200ee5d2a51f35097e3854c32e5205daf7  supabase/migrations/026_stage10_6_secure_payment_switch.sql
++72afa9580538cb73362069ea49e5115f7f1ba2d8c587ec7dbc9c9c6159291cf6  supabase/migrations/027_stage10_11_payment_method_management.sql
++b755a21f71d1b80bda8948a6bc60edb1db141799dd9c2403382a4512028727da  supabase/migrations/028_stage10_16_profile_tax_document.sql
++99a0e2f190b9b1f5403292cf5359487850f2def5d5e85ee818d6bb8d322d39f4  supabase/migrations/029_stage10_18_realtime_navigation.sql
++be2cc157c47a1923b678280d2b5d4b4da88b5394f0e19aa8d3a13d7d27723c70  supabase/migrations/030_stage10_20_stripe_connect_only.sql
++d7da0bf2bc63df9dcd0bbfbbf63e0b32e00d90b1bd790e57418500d59e194f0d  supabase/migrations/031_stage10_35_offer_presentation_window.sql
++b912b64d8d665c13dae1e14bcbac139690a0221879421016ae96af52a7178478  supabase/migrations/032_stage10_39_5_selected_navigation_route.sql
++5a3553937dce7e460714de4da24c8ce5446974c1522214841cab4213b7c9d7f0  supabase/migrations/033_stage10_40_stability_pilot.sql
++5c439012d196b71b610aabe3f475b8d0fe78c0bd3e03db3808aabbc492c2f647  supabase/migrations/034_hotfix_10_40_29_native_navigation_telemetry.sql
++abcb313893ed7d28471a452df1a26527aec2d4e2cdafdd792918996cd7cd62e0  supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql
++635fa546227134cfd9190e56a985597abfe8074d1ec54d5df5f0477942a1a6fe  supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql
++b46a45550315b60a7fabc87239757e03a4eb4cda3d7eeda380cd20ab05797bf9  supabase/migrations/037_hotfix_10_40_36_client_map_payment_reset.sql
++4038ad35642844fbb440f65aeaab04aac1514a20a999afcf93aa4ca40666acfd  supabase/migrations/038_hotfix_10_40_37_scheduled_rides_passengers_route_refresh.sql
++2e5eec869a637cc05f628d66519e58b5a41930215483a4f9df57318116368d84  supabase/seed/001_dev_seed.sql
++89b6d63b38ae6961efabde9d56bd6a83d7589232d88d1edb2ad87e7613b5f1ab  supabase/snippets/038_schedule_processor_cron.sql.example
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/artifacts/validation/HOTFIX_10_41_VALIDATION_RESULT.txt riderx_hotfix_10_41_0/artifacts/validation/HOTFIX_10_41_VALIDATION_RESULT.txt
+--- riderx_analysis/artifacts/validation/HOTFIX_10_41_VALIDATION_RESULT.txt	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/artifacts/validation/HOTFIX_10_41_VALIDATION_RESULT.txt	2026-07-30 11:53:05.374446011 +0000
+@@ -0,0 +1,45 @@
++[OK] 01 - arquivo presente: supabase/migrations/039_stage10_41_security_hardening_compatibility.sql
++[OK] 02 - arquivo presente: apps/driver_app/lib/services/driver_service.dart
++[OK] 03 - arquivo presente: apps/driver_app/lib/controllers/driver_controller.dart
++[OK] 04 - arquivo presente: apps/driver_app/lib/views/home/driver_operation_page.dart
++[OK] 05 - arquivo presente: apps/admin_panel/src/services/adminService.ts
++[OK] 06 - arquivo presente: apps/admin_panel/src/services/driverService.ts
++[OK] 07 - arquivo presente: artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256
++[OK] 08 - migration contém: create or replace function public.protect_profile_sensitive_fields()
++[OK] 09 - migration contém: create or replace function public.protect_driver_insert()
++[OK] 10 - migration contém: create or replace function public.protect_driver_sensitive_fields()
++[OK] 11 - migration contém: create or replace function public.mark_driver_identity_review_pending()
++[OK] 12 - migration contém: create or replace function public.protect_vehicle_review_fields()
++[OK] 13 - migration contém: create or replace function public.protect_document_review_fields()
++[OK] 14 - migration contém: create or replace function public.admin_review_vehicle_rpc(
++[OK] 15 - migration contém: create or replace function public.admin_review_document_rpc(
++[OK] 16 - migration contém: create or replace function public.admin_set_user_role_rpc(
++[OK] 17 - migration contém: when v_app_role = 'admin' then 'admin'
++[OK] 18 - migration contém: when v_requested_role = 'driver' then 'driver'
++[OK] 19 - migration contém: if not coalesce(v_allow_test_mode, false) then
++[OK] 20 - migration contém: notify pgrst, 'reload schema';
++[OK] 21 - signup não confia em role=admin do user_metadata
++[OK] 22 - modo teste depende de allow_test_mode
++[OK] 23 - documento terms exige RPC oficial
++[OK] 24 - perfil do motorista não atualiza role diretamente
++[OK] 25 - dados pessoais não enviam role
++[OK] 26 - fallback de motorista só aceita perfil role=driver
++[OK] 27 - UI possui getter allowTestMode
++[OK] 28 - identidade alterada reabre análise do motorista
++[OK] 29 - botão de teste está condicionado
++[OK] 30 - admin revisa veículo por RPC
++[OK] 31 - admin revisa documento por RPC
++[OK] 32 - serviço legado de aprovação usa RPC
++[OK] 33 - delimitadores do DriverService estão balanceados
++[OK] 34 - delimitadores do DriverController estão balanceados
++[OK] 35 - delimitadores da Home Driver estão balanceados
++[OK] 36 - delimitadores do AdminService estão balanceados
++[OK] 37 - delimitadores do DriverService Admin estão balanceados
++[OK] 38 - versão Driver avançou para 1.0.41+57
++[OK] 39 - versão Admin avançou para 1.0.3
++[OK] 40 - quantidade de delimitadores $$ é par
++[OK] 41 - migration termina com reload de schema
++[OK] 42 - integridade dos arquivos preservados
++[OK] 43 - verificador 10.40.38 continua passando
++
++Resultado: 43/43 verificações aprovadas.
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/scripts/deploy_hotfix_10_41_security.ps1 riderx_hotfix_10_41_0/scripts/deploy_hotfix_10_41_security.ps1
+--- riderx_analysis/scripts/deploy_hotfix_10_41_security.ps1	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/scripts/deploy_hotfix_10_41_security.ps1	2026-07-30 11:50:13.074450322 +0000
+@@ -0,0 +1,38 @@
++param(
++  [ValidateSet('validate', 'db-push')]
++  [string]$Action = 'validate'
++)
++
++$ErrorActionPreference = 'Stop'
++$Root = Split-Path -Parent $PSScriptRoot
++Set-Location $Root
++
++Write-Host 'Rider X 10.41 - Security Hardening compatível' -ForegroundColor Cyan
++
++$Python = Get-Command python -ErrorAction SilentlyContinue
++if (-not $Python) {
++  throw 'Python não encontrado. Instale o Python 3 ou execute o verificador em outro ambiente.'
++}
++
++& $Python.Source .\scripts\verify_hotfix_10_41_security.py --release
++if ($LASTEXITCODE -ne 0) {
++  throw 'A validação do Hotfix 10.41 falhou. O banco não será alterado.'
++}
++
++if ($Action -eq 'validate') {
++  Write-Host 'Validação concluída. Nenhuma alteração foi enviada ao Supabase.' -ForegroundColor Green
++  exit 0
++}
++
++$Supabase = Get-Command supabase -ErrorAction SilentlyContinue
++if (-not $Supabase) {
++  throw 'Supabase CLI não encontrado. Instale a CLI e vincule o projeto antes do db push.'
++}
++
++Write-Host 'Publicando migrations no projeto Supabase já vinculado...' -ForegroundColor Yellow
++& $Supabase.Source db push
++if ($LASTEXITCODE -ne 0) {
++  throw 'supabase db push falhou. Não publique os apps até corrigir o banco.'
++}
++
++Write-Host 'Migration publicada. Execute os checks de supabase/snippets/039_security_hardening_post_deploy_checks.sql.' -ForegroundColor Green
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/scripts/verify_hotfix_10_41_security.py riderx_hotfix_10_41_0/scripts/verify_hotfix_10_41_security.py
+--- riderx_analysis/scripts/verify_hotfix_10_41_security.py	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/scripts/verify_hotfix_10_41_security.py	2026-07-30 11:51:20.602448633 +0000
+@@ -0,0 +1,134 @@
++#!/usr/bin/env python3
++from __future__ import annotations
++
++from pathlib import Path
++import hashlib
++import re
++import subprocess
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++RELEASE_MODE = '--release' in sys.argv
++MIGRATION = ROOT / 'supabase/migrations/039_stage10_41_security_hardening_compatibility.sql'
++DRIVER_SERVICE = ROOT / 'apps/driver_app/lib/services/driver_service.dart'
++DRIVER_CONTROLLER = ROOT / 'apps/driver_app/lib/controllers/driver_controller.dart'
++DRIVER_HOME = ROOT / 'apps/driver_app/lib/views/home/driver_operation_page.dart'
++ADMIN_SERVICE = ROOT / 'apps/admin_panel/src/services/adminService.ts'
++ADMIN_DRIVER_SERVICE = ROOT / 'apps/admin_panel/src/services/driverService.ts'
++PRESERVED = ROOT / 'artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256'
++
++checks: list[tuple[str, bool, str]] = []
++
++def check(label: str, condition: bool, detail: str = '') -> None:
++    checks.append((label, bool(condition), detail))
++
++required = [MIGRATION, DRIVER_SERVICE, DRIVER_CONTROLLER, DRIVER_HOME, ADMIN_SERVICE, ADMIN_DRIVER_SERVICE, PRESERVED]
++for path in required:
++    check(f'arquivo presente: {path.relative_to(ROOT)}', path.is_file())
++
++migration = MIGRATION.read_text(encoding='utf-8') if MIGRATION.is_file() else ''
++driver_service = DRIVER_SERVICE.read_text(encoding='utf-8') if DRIVER_SERVICE.is_file() else ''
++driver_controller = DRIVER_CONTROLLER.read_text(encoding='utf-8') if DRIVER_CONTROLLER.is_file() else ''
++driver_home = DRIVER_HOME.read_text(encoding='utf-8') if DRIVER_HOME.is_file() else ''
++admin_service = ADMIN_SERVICE.read_text(encoding='utf-8') if ADMIN_SERVICE.is_file() else ''
++admin_driver_service = ADMIN_DRIVER_SERVICE.read_text(encoding='utf-8') if ADMIN_DRIVER_SERVICE.is_file() else ''
++
++def balanced(text: str) -> bool:
++    text = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
++    text = re.sub(r'//.*', '', text)
++    text = re.sub(r"'''(?:.|\n)*?'''", "''", text)
++    text = re.sub(r'"""(?:.|\n)*?"""', '""', text)
++    text = re.sub(r"'(?:\\.|[^'\\])*'", "''", text)
++    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
++    pairs = {')': '(', ']': '[', '}': '{'}
++    stack: list[str] = []
++    for char in text:
++        if char in '([{':
++            stack.append(char)
++        elif char in pairs:
++            if not stack or stack.pop() != pairs[char]:
++                return False
++    return not stack
++
++for token in [
++    'create or replace function public.protect_profile_sensitive_fields()',
++    'create or replace function public.protect_driver_insert()',
++    'create or replace function public.protect_driver_sensitive_fields()',
++    'create or replace function public.mark_driver_identity_review_pending()',
++    'create or replace function public.protect_vehicle_review_fields()',
++    'create or replace function public.protect_document_review_fields()',
++    'create or replace function public.admin_review_vehicle_rpc(',
++    'create or replace function public.admin_review_document_rpc(',
++    'create or replace function public.admin_set_user_role_rpc(',
++    "when v_app_role = 'admin' then 'admin'",
++    "when v_requested_role = 'driver' then 'driver'",
++    'if not coalesce(v_allow_test_mode, false) then',
++    "notify pgrst, 'reload schema';",
++]:
++    check(f'migration contém: {token}', token in migration)
++
++check('signup não confia em role=admin do user_metadata', "v_requested_role = 'admin'" not in migration)
++check('modo teste depende de allow_test_mode', "from public.platform_operation_settings" in migration and 'v_allow_test_mode' in migration)
++check('documento terms exige RPC oficial', 'O aceite dos termos deve usar a RPC oficial.' in migration)
++check('perfil do motorista não atualiza role diretamente', ".update({'role': 'driver'})" not in driver_service)
++check('dados pessoais não enviam role', "'role': 'driver'" not in driver_service)
++check('fallback de motorista só aceita perfil role=driver', "profile['role']?.toString() != 'driver'" in driver_service)
++check('UI possui getter allowTestMode', 'bool get allowTestMode' in driver_controller)
++check('identidade alterada reabre análise do motorista', 'trg_driver_identity_review_pending' in migration)
++check('botão de teste está condicionado', 'if (controller.allowTestMode)' in driver_home)
++check('admin revisa veículo por RPC', "supabase.rpc('admin_review_vehicle_rpc'" in admin_service)
++check('admin revisa documento por RPC', "supabase.rpc('admin_review_document_rpc'" in admin_service)
++check('serviço legado de aprovação usa RPC', "supabase.rpc('admin_review_driver_rpc'" in admin_driver_service)
++check('delimitadores do DriverService estão balanceados', balanced(driver_service))
++check('delimitadores do DriverController estão balanceados', balanced(driver_controller))
++check('delimitadores da Home Driver estão balanceados', balanced(driver_home))
++check('delimitadores do AdminService estão balanceados', balanced(admin_service))
++check('delimitadores do DriverService Admin estão balanceados', balanced(admin_driver_service))
++check('versão Driver avançou para 1.0.41+57', 'version: 1.0.41+57' in (ROOT / 'apps/driver_app/pubspec.yaml').read_text(encoding='utf-8'))
++check('versão Admin avançou para 1.0.3', '"version": "1.0.3"' in (ROOT / 'apps/admin_panel/package.json').read_text(encoding='utf-8'))
++
++# Validação estrutural simples de SQL: blocos $$ e delimitadores fora de strings/comentários.
++check('quantidade de delimitadores $$ é par', migration.count('$$') % 2 == 0, str(migration.count('$$')))
++check('migration termina com reload de schema', migration.rstrip().endswith("notify pgrst, 'reload schema';"))
++
++# Em validação de release, confirma que nenhum arquivo fora do escopo planejado
++# foi alterado depois da geração do pacote. No CI normal essa trava é ignorada
++# para permitir a evolução legítima do projeto.
++missing_hashes: list[str] = []
++changed_hashes: list[str] = []
++if RELEASE_MODE and PRESERVED.is_file():
++    for line in PRESERVED.read_text(encoding='utf-8').splitlines():
++        if not line.strip():
++            continue
++        expected, rel = line.split('  ', 1)
++        path = ROOT / rel
++        if not path.is_file():
++            missing_hashes.append(rel)
++            continue
++        actual = hashlib.sha256(path.read_bytes()).hexdigest()
++        if actual != expected:
++            changed_hashes.append(rel)
++check(
++    'integridade dos arquivos preservados' if RELEASE_MODE else 'modo CI permite evolução dos arquivos preservados',
++    (not missing_hashes and not changed_hashes) if RELEASE_MODE else True,
++    f'ausentes={missing_hashes[:5]} alterados={changed_hashes[:5]}',
++)
++
++# Regressões do hotfix anterior que não dependem do baseline externo.
++previous = subprocess.run(
++    [sys.executable, str(ROOT / 'scripts/verify_hotfix_10_40_38.py')],
++    cwd=ROOT,
++    stdout=subprocess.PIPE,
++    stderr=subprocess.STDOUT,
++    text=True,
++)
++check('verificador 10.40.38 continua passando', previous.returncode == 0 and '15/15 checks passed' in previous.stdout,
++      previous.stdout[-1000:])
++
++failed = [(label, detail) for label, ok, detail in checks if not ok]
++for index, (label, ok, detail) in enumerate(checks, 1):
++    suffix = f' — {detail}' if detail and not ok else ''
++    print(f'[{"OK" if ok else "FAIL"}] {index:02d} - {label}{suffix}')
++print(f'\nResultado: {len(checks)-len(failed)}/{len(checks)} verificações aprovadas.')
++if failed:
++    sys.exit(1)
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/supabase/migrations/039_stage10_41_security_hardening_compatibility.sql riderx_hotfix_10_41_0/supabase/migrations/039_stage10_41_security_hardening_compatibility.sql
+--- riderx_analysis/supabase/migrations/039_stage10_41_security_hardening_compatibility.sql	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/supabase/migrations/039_stage10_41_security_hardening_compatibility.sql	2026-07-30 11:47:14.978454778 +0000
+@@ -0,0 +1,677 @@
++-- Rider X — Etapa 10.41
++-- Hardening de segurança compatível com os fluxos atuais.
++-- Objetivos:
++-- 1) impedir promoção de conta comum para admin;
++-- 2) impedir autoaprovação de motorista, veículo e documento;
++-- 3) preservar atualizações legítimas dos apps e das RPCs existentes;
++-- 4) manter o modo de teste somente quando habilitado explicitamente no painel.
++
++-- =====================================================
++-- Contexto confiável
++-- =====================================================
++
++create or replace function public.is_trusted_write_context()
++returns boolean
++language sql
++stable
++set search_path = public
++as $$
++  select
++    current_user in ('postgres', 'supabase_admin', 'service_role', 'supabase_auth_admin')
++    or coalesce(auth.role(), '') = 'service_role'
++    or public.is_admin();
++$$;
++
++revoke all on function public.is_trusted_write_context() from public;
++grant execute on function public.is_trusted_write_context() to authenticated, service_role;
++
++-- =====================================================
++-- Cadastro: nunca aceitar role=admin vindo dos metadados do signup
++-- =====================================================
++
++create or replace function public.handle_new_user()
++returns trigger
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_requested_role text := lower(coalesce(new.raw_user_meta_data ->> 'role', 'client'));
++  v_app_role text := lower(coalesce(new.raw_app_meta_data ->> 'platform_role', ''));
++  -- app_metadata só pode ser definida por um contexto administrativo. A role
++  -- enviada pelo próprio signup continua limitada a client/driver.
++  v_role text := case
++    when v_app_role = 'admin' then 'admin'
++    when v_requested_role = 'driver' then 'driver'
++    else 'client'
++  end;
++  v_document text := nullif(
++    public.normalize_tax_document(new.raw_user_meta_data ->> 'tax_document'),
++    ''
++  );
++begin
++  if v_role = 'client' and v_document is null then
++    raise exception 'CPF ou CNPJ é obrigatório para clientes.' using errcode = '23502';
++  end if;
++
++  if v_document is not null and not public.is_valid_tax_document(v_document) then
++    raise exception 'CPF ou CNPJ inválido.' using errcode = '22023';
++  end if;
++
++  insert into public.profiles (
++    id,
++    name,
++    phone,
++    tax_document,
++    tax_document_type,
++    role,
++    status
++  )
++  values (
++    new.id,
++    coalesce(new.raw_user_meta_data ->> 'name', ''),
++    coalesce(new.raw_user_meta_data ->> 'phone', ''),
++    v_document,
++    case length(coalesce(v_document, ''))
++      when 11 then 'CPF'
++      when 14 then 'CNPJ'
++      else null
++    end,
++    v_role,
++    'active'
++  )
++  on conflict (id) do nothing;
++
++  return new;
++end;
++$$;
++
++-- Mantém a conversão cliente -> motorista somente pela RPC oficial e impede
++-- que uma conta administrativa seja rebaixada acidentalmente pelo app Driver.
++create or replace function public.ensure_driver_profile_rpc()
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_user auth.users;
++  v_profile public.profiles;
++  v_driver public.drivers;
++begin
++  select * into v_user from auth.users where id = auth.uid();
++  if v_user.id is null then
++    raise exception 'Usuário não autenticado.' using errcode = '42501';
++  end if;
++
++  select * into v_profile
++  from public.profiles
++  where id = v_user.id
++  for update;
++
++  if v_profile.id is null then
++    insert into public.profiles (id, name, phone, role, status)
++    values (
++      v_user.id,
++      coalesce(v_user.raw_user_meta_data ->> 'name', split_part(coalesce(v_user.email, ''), '@', 1)),
++      coalesce(v_user.raw_user_meta_data ->> 'phone', ''),
++      'driver',
++      'active'
++    )
++    returning * into v_profile;
++  elsif v_profile.role = 'admin' then
++    raise exception 'Uma conta administrativa não pode ser convertida em motorista.' using errcode = '42501';
++  elsif v_profile.role <> 'driver' then
++    update public.profiles
++       set role = 'driver', updated_at = now()
++     where id = v_user.id
++     returning * into v_profile;
++  end if;
++
++  insert into public.drivers (user_id, approval_status, is_online)
++  values (v_user.id, 'pending', false)
++  on conflict (user_id) do update
++    set user_id = excluded.user_id
++  returning * into v_driver;
++
++  return jsonb_build_object(
++    'profile', to_jsonb(v_profile),
++    'driver', to_jsonb(v_driver)
++  );
++end;
++$$;
++
++revoke all on function public.ensure_driver_profile_rpc() from public;
++grant execute on function public.ensure_driver_profile_rpc() to authenticated;
++
++-- =====================================================
++-- Proteção de colunas sensíveis
++-- =====================================================
++
++create or replace function public.protect_profile_sensitive_fields()
++returns trigger
++language plpgsql
++set search_path = public
++as $$
++begin
++  if public.is_trusted_write_context() then
++    return new;
++  end if;
++
++  if new.id is distinct from old.id
++     or new.role is distinct from old.role
++     or new.status is distinct from old.status
++     or new.created_at is distinct from old.created_at
++     or new.tax_document is distinct from old.tax_document
++     or new.tax_document_type is distinct from old.tax_document_type then
++    raise exception 'Campos sensíveis do perfil só podem ser alterados por uma operação segura.'
++      using errcode = '42501';
++  end if;
++
++  return new;
++end;
++$$;
++
++drop trigger if exists trg_protect_profile_sensitive_fields on public.profiles;
++create trigger trg_protect_profile_sensitive_fields
++before update on public.profiles
++for each row execute function public.protect_profile_sensitive_fields();
++
++create or replace function public.protect_driver_insert()
++returns trigger
++language plpgsql
++set search_path = public
++as $$
++begin
++  if public.is_trusted_write_context() then
++    return new;
++  end if;
++
++  if auth.uid() is null or new.user_id is distinct from auth.uid() then
++    raise exception 'Motorista inválido para a sessão atual.' using errcode = '42501';
++  end if;
++
++  -- Um cadastro criado diretamente pelo app sempre inicia em análise.
++  new.approval_status := 'pending';
++  new.is_online := false;
++  new.current_lat := null;
++  new.current_lng := null;
++  new.current_location := null;
++  new.current_bearing := 0;
++  new.current_location_source := 'unknown';
++  new.last_location_at := null;
++  new.rating := 0;
++  new.total_trips := 0;
++  new.rejection_reason := null;
++  return new;
++end;
++$$;
++
++drop trigger if exists trg_protect_driver_insert on public.drivers;
++create trigger trg_protect_driver_insert
++before insert on public.drivers
++for each row execute function public.protect_driver_insert();
++
++create or replace function public.protect_driver_sensitive_fields()
++returns trigger
++language plpgsql
++set search_path = public
++as $$
++begin
++  if public.is_trusted_write_context() then
++    return new;
++  end if;
++
++  if new.id is distinct from old.id
++     or new.user_id is distinct from old.user_id
++     or new.approval_status is distinct from old.approval_status
++     or new.is_online is distinct from old.is_online
++     or new.current_lat is distinct from old.current_lat
++     or new.current_lng is distinct from old.current_lng
++     or new.current_location is distinct from old.current_location
++     or new.current_bearing is distinct from old.current_bearing
++     or new.current_location_source is distinct from old.current_location_source
++     or new.last_location_at is distinct from old.last_location_at
++     or new.rating is distinct from old.rating
++     or new.total_trips is distinct from old.total_trips
++     or new.rejection_reason is distinct from old.rejection_reason
++     or new.created_at is distinct from old.created_at then
++    raise exception 'Dados operacionais do motorista só podem ser alterados por uma RPC segura.'
++      using errcode = '42501';
++  end if;
++
++  return new;
++end;
++$$;
++
++drop trigger if exists trg_protect_driver_sensitive_fields on public.drivers;
++create trigger trg_protect_driver_sensitive_fields
++before update on public.drivers
++for each row execute function public.protect_driver_sensitive_fields();
++
++-- Dados de identidade alterados pelo próprio motorista continuam editáveis,
++-- mas reabrem a análise e retiram o motorista de operação de forma atômica.
++create or replace function public.mark_driver_identity_review_pending()
++returns trigger
++language plpgsql
++security definer
++set search_path = public
++as $$
++begin
++  if new.document_number is distinct from old.document_number
++     or new.birth_date is distinct from old.birth_date then
++    update public.drivers
++       set approval_status = 'pending',
++           rejection_reason = null,
++           is_online = false,
++           updated_at = now()
++     where id = new.id;
++  end if;
++  return new;
++end;
++$$;
++
++drop trigger if exists trg_driver_identity_review_pending on public.drivers;
++create trigger trg_driver_identity_review_pending
++after update of document_number, birth_date on public.drivers
++for each row
++when (
++  old.document_number is distinct from new.document_number
++  or old.birth_date is distinct from new.birth_date
++)
++execute function public.mark_driver_identity_review_pending();
++
++create or replace function public.protect_vehicle_review_fields()
++returns trigger
++language plpgsql
++set search_path = public
++as $$
++begin
++  if public.is_trusted_write_context() then
++    return new;
++  end if;
++
++  if tg_op = 'INSERT' then
++    new.status := 'pending';
++    return new;
++  end if;
++
++  if new.id is distinct from old.id
++     or new.driver_id is distinct from old.driver_id
++     or new.created_at is distinct from old.created_at then
++    raise exception 'O vínculo do veículo não pode ser alterado.' using errcode = '42501';
++  end if;
++
++  -- Qualquer mudança que afete a validação reabre a análise automaticamente.
++  if new.brand is distinct from old.brand
++     or new.model is distinct from old.model
++     or new.year is distinct from old.year
++     or new.color is distinct from old.color
++     or new.plate is distinct from old.plate
++     or new.category is distinct from old.category
++     or new.vehicle_type is distinct from old.vehicle_type
++     or new.photo_url is distinct from old.photo_url
++     or new.registration_document_url is distinct from old.registration_document_url then
++    new.status := 'pending';
++  end if;
++
++  if new.status is distinct from old.status and new.status <> 'pending' then
++    raise exception 'O motorista não pode aprovar ou reprovar o próprio veículo.'
++      using errcode = '42501';
++  end if;
++
++  return new;
++end;
++$$;
++
++drop trigger if exists trg_protect_vehicle_review_fields on public.vehicles;
++create trigger trg_protect_vehicle_review_fields
++before insert or update on public.vehicles
++for each row execute function public.protect_vehicle_review_fields();
++
++create or replace function public.protect_document_review_fields()
++returns trigger
++language plpgsql
++set search_path = public
++as $$
++begin
++  if public.is_trusted_write_context() then
++    return new;
++  end if;
++
++  if tg_op = 'INSERT' then
++    if new.document_type = 'terms' then
++      raise exception 'O aceite dos termos deve usar a RPC oficial.' using errcode = '42501';
++    end if;
++    new.status := 'pending';
++    new.rejection_reason := null;
++    return new;
++  end if;
++
++  if old.document_type = 'terms' then
++    raise exception 'O aceite dos termos só pode ser alterado pela RPC oficial.' using errcode = '42501';
++  end if;
++
++  if new.id is distinct from old.id
++     or new.driver_id is distinct from old.driver_id
++     or new.document_type is distinct from old.document_type
++     or new.created_at is distinct from old.created_at then
++    raise exception 'O vínculo do documento não pode ser alterado.' using errcode = '42501';
++  end if;
++
++  if new.file_url is distinct from old.file_url then
++    new.status := 'pending';
++    new.rejection_reason := null;
++  end if;
++
++  if new.status is distinct from old.status and new.status <> 'pending' then
++    raise exception 'O motorista não pode aprovar ou reprovar o próprio documento.'
++      using errcode = '42501';
++  end if;
++
++  if new.rejection_reason is distinct from old.rejection_reason
++     and not (new.status = 'pending' and new.rejection_reason is null) then
++    raise exception 'O motivo da análise só pode ser alterado pela administração.'
++      using errcode = '42501';
++  end if;
++
++  return new;
++end;
++$$;
++
++drop trigger if exists trg_protect_document_review_fields on public.driver_documents;
++create trigger trg_protect_document_review_fields
++before insert or update on public.driver_documents
++for each row execute function public.protect_document_review_fields();
++
++-- =====================================================
++-- Alteração administrativa de papel com auditoria
++-- =====================================================
++
++create or replace function public.admin_set_user_role_rpc(
++  p_user_id uuid,
++  p_role text
++)
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_profile public.profiles;
++begin
++  if not public.is_admin() then
++    raise exception 'Apenas administradores.' using errcode = '42501';
++  end if;
++  if p_user_id = auth.uid() then
++    raise exception 'Não é permitido alterar o papel da própria conta.' using errcode = '42501';
++  end if;
++  if p_role not in ('client', 'driver', 'admin') then
++    raise exception 'Papel de usuário inválido.' using errcode = '22023';
++  end if;
++
++  update public.profiles
++     set role = p_role,
++         updated_at = now()
++   where id = p_user_id
++   returning * into v_profile;
++
++  if v_profile.id is null then
++    raise exception 'Usuário não encontrado.' using errcode = 'P0002';
++  end if;
++
++  if p_role <> 'driver' then
++    update public.drivers
++       set is_online = false,
++           updated_at = now()
++     where user_id = p_user_id;
++  end if;
++
++  insert into public.admin_logs(admin_id, action, entity, entity_id, metadata)
++  values (
++    auth.uid(),
++    'user_role_changed',
++    'profiles',
++    p_user_id,
++    jsonb_build_object('role', p_role)
++  );
++
++  return to_jsonb(v_profile);
++end;
++$$;
++
++revoke all on function public.admin_set_user_role_rpc(uuid, text) from public;
++grant execute on function public.admin_set_user_role_rpc(uuid, text) to authenticated;
++
++-- =====================================================
++-- Revisões administrativas auditadas
++-- =====================================================
++
++create or replace function public.admin_review_vehicle_rpc(
++  p_vehicle_id uuid,
++  p_status text,
++  p_reason text default null
++)
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_vehicle public.vehicles;
++begin
++  if not public.is_admin() then
++    raise exception 'Apenas administradores.' using errcode = '42501';
++  end if;
++  if p_status not in ('approved', 'rejected') then
++    raise exception 'Status de veículo inválido.' using errcode = '22023';
++  end if;
++  if p_status = 'rejected' and coalesce(trim(p_reason), '') = '' then
++    raise exception 'Informe o motivo da reprovação.' using errcode = '22023';
++  end if;
++
++  update public.vehicles
++     set status = p_status,
++         notes = case when p_status = 'rejected' then trim(p_reason) else null end,
++         updated_at = now()
++   where id = p_vehicle_id
++   returning * into v_vehicle;
++
++  if v_vehicle.id is null then
++    raise exception 'Veículo não encontrado.' using errcode = 'P0002';
++  end if;
++
++  insert into public.admin_logs(admin_id, action, entity, entity_id, metadata)
++  values (
++    auth.uid(),
++    'vehicle_review',
++    'vehicles',
++    p_vehicle_id,
++    jsonb_build_object('status', p_status, 'reason', p_reason)
++  );
++
++  return to_jsonb(v_vehicle);
++end;
++$$;
++
++revoke all on function public.admin_review_vehicle_rpc(uuid, text, text) from public;
++grant execute on function public.admin_review_vehicle_rpc(uuid, text, text) to authenticated;
++
++create or replace function public.admin_review_document_rpc(
++  p_document_id uuid,
++  p_status text,
++  p_reason text default null
++)
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_document public.driver_documents;
++begin
++  if not public.is_admin() then
++    raise exception 'Apenas administradores.' using errcode = '42501';
++  end if;
++  if p_status not in ('approved', 'rejected') then
++    raise exception 'Status de documento inválido.' using errcode = '22023';
++  end if;
++  if p_status = 'rejected' and coalesce(trim(p_reason), '') = '' then
++    raise exception 'Informe o motivo da reprovação.' using errcode = '22023';
++  end if;
++
++  update public.driver_documents
++     set status = p_status,
++         rejection_reason = case when p_status = 'rejected' then trim(p_reason) else null end,
++         updated_at = now()
++   where id = p_document_id
++   returning * into v_document;
++
++  if v_document.id is null then
++    raise exception 'Documento não encontrado.' using errcode = 'P0002';
++  end if;
++
++  insert into public.admin_logs(admin_id, action, entity, entity_id, metadata)
++  values (
++    auth.uid(),
++    'driver_document_review',
++    'driver_documents',
++    p_document_id,
++    jsonb_build_object('status', p_status, 'reason', p_reason)
++  );
++
++  return to_jsonb(v_document);
++end;
++$$;
++
++revoke all on function public.admin_review_document_rpc(uuid, text, text) from public;
++grant execute on function public.admin_review_document_rpc(uuid, text, text) to authenticated;
++
++-- =====================================================
++-- Modo teste protegido por configuração operacional
++-- =====================================================
++
++create or replace function public.dev_approve_current_driver_rpc()
++returns jsonb
++language plpgsql
++security definer
++set search_path = public, extensions
++as $$
++declare
++  v_user_id uuid := auth.uid();
++  v_profile public.profiles;
++  v_driver public.drivers;
++  v_vehicle public.vehicles;
++  v_allow_test_mode boolean := false;
++  v_default_lat double precision := -23.561684;
++  v_default_lng double precision := -46.655981;
++begin
++  if v_user_id is null then
++    raise exception 'Usuário não autenticado.' using errcode = '42501';
++  end if;
++
++  select coalesce(allow_test_mode, false)
++    into v_allow_test_mode
++    from public.platform_operation_settings
++   where id = 1;
++
++  if not coalesce(v_allow_test_mode, false) then
++    raise exception 'O modo de motorista teste está desativado pela operação.'
++      using errcode = '42501';
++  end if;
++
++  select * into v_profile from public.profiles where id = v_user_id;
++
++  if not found then
++    insert into public.profiles (id, name, role, status)
++    values (v_user_id, 'Motorista teste', 'driver', 'active')
++    returning * into v_profile;
++  elsif v_profile.role = 'admin' then
++    raise exception 'Uma conta administrativa não pode usar o modo motorista teste.'
++      using errcode = '42501';
++  else
++    update public.profiles
++       set role = 'driver',
++           status = 'active',
++           updated_at = now()
++     where id = v_user_id
++     returning * into v_profile;
++  end if;
++
++  select * into v_driver
++  from public.drivers
++  where user_id = v_user_id
++  limit 1;
++
++  if not found then
++    insert into public.drivers (
++      id, user_id, document_number, approval_status, is_online,
++      current_lat, current_lng, current_location, last_location_at,
++      rating, total_trips
++    ) values (
++      gen_random_uuid(), v_user_id, 'TESTE', 'approved', false,
++      v_default_lat, v_default_lng,
++      st_setsrid(st_makepoint(v_default_lng, v_default_lat), 4326)::geography,
++      now(), 5, 0
++    )
++    returning * into v_driver;
++  else
++    update public.drivers
++       set approval_status = 'approved',
++           rejection_reason = null,
++           is_online = false,
++           current_lat = coalesce(current_lat, v_default_lat),
++           current_lng = coalesce(current_lng, v_default_lng),
++           current_location = coalesce(
++             current_location,
++             st_setsrid(
++               st_makepoint(coalesce(current_lng, v_default_lng), coalesce(current_lat, v_default_lat)),
++               4326
++             )::geography
++           ),
++           last_location_at = now(),
++           updated_at = now()
++     where id = v_driver.id
++     returning * into v_driver;
++  end if;
++
++  select * into v_vehicle
++  from public.vehicles
++  where driver_id = v_driver.id
++  order by created_at desc
++  limit 1;
++
++  if not found then
++    insert into public.vehicles (
++      id, driver_id, brand, model, year, color, plate, category, status
++    ) values (
++      gen_random_uuid(), v_driver.id, 'Honda', 'City',
++      extract(year from now())::integer, 'Prata', 'TEST-1234', 'X Compact', 'approved'
++    )
++    returning * into v_vehicle;
++  end if;
++
++  insert into public.admin_logs(admin_id, action, entity, entity_id, metadata)
++  values (
++    null,
++    'test_driver_self_approval',
++    'drivers',
++    v_driver.id,
++    jsonb_build_object('user_id', v_user_id, 'allow_test_mode', true)
++  );
++
++  return jsonb_build_object(
++    'profile', to_jsonb(v_profile),
++    'driver', to_jsonb(v_driver),
++    'vehicle', to_jsonb(v_vehicle)
++  );
++end;
++$$;
++
++revoke all on function public.dev_approve_current_driver_rpc() from public;
++grant execute on function public.dev_approve_current_driver_rpc() to authenticated;
++
++comment on function public.dev_approve_current_driver_rpc() is
++  'Autoaprovação exclusiva para ambientes em que platform_operation_settings.allow_test_mode=true.';
++
++notify pgrst, 'reload schema';
+diff -ruN '--exclude=CHANGES_HOTFIX_10_41.patch' '--exclude=__pycache__' riderx_analysis/supabase/snippets/039_security_hardening_post_deploy_checks.sql riderx_hotfix_10_41_0/supabase/snippets/039_security_hardening_post_deploy_checks.sql
+--- riderx_analysis/supabase/snippets/039_security_hardening_post_deploy_checks.sql	1970-01-01 00:00:00.000000000 +0000
++++ riderx_hotfix_10_41_0/supabase/snippets/039_security_hardening_post_deploy_checks.sql	2026-07-30 11:50:13.074450322 +0000
+@@ -0,0 +1,56 @@
++-- Rider X 10.41 — checks somente leitura após publicar a migration 039.
++-- Todos os itens devem existir antes da publicação dos aplicativos.
++
++select
++  p.proname as function_name,
++  p.prosecdef as security_definer
++from pg_proc p
++join pg_namespace n on n.oid = p.pronamespace
++where n.nspname = 'public'
++  and p.proname in (
++    'is_trusted_write_context',
++    'protect_profile_sensitive_fields',
++    'protect_driver_insert',
++    'protect_driver_sensitive_fields',
++    'mark_driver_identity_review_pending',
++    'protect_vehicle_review_fields',
++    'protect_document_review_fields',
++    'admin_review_vehicle_rpc',
++    'admin_review_document_rpc',
++    'admin_set_user_role_rpc',
++    'dev_approve_current_driver_rpc'
++  )
++order by p.proname;
++
++select
++  c.relname as table_name,
++  t.tgname as trigger_name,
++  t.tgenabled
++from pg_trigger t
++join pg_class c on c.oid = t.tgrelid
++join pg_namespace n on n.oid = c.relnamespace
++where not t.tgisinternal
++  and n.nspname = 'public'
++  and t.tgname in (
++    'trg_protect_profile_sensitive_fields',
++    'trg_protect_driver_insert',
++    'trg_protect_driver_sensitive_fields',
++    'trg_driver_identity_review_pending',
++    'trg_protect_vehicle_review_fields',
++    'trg_protect_document_review_fields'
++  )
++order by c.relname, t.tgname;
++
++select id, allow_test_mode, updated_at
++from public.platform_operation_settings
++where id = 1;
++
++select role, status, count(*) as total
++from public.profiles
++group by role, status
++order by role, status;
++
++select approval_status, is_online, count(*) as total
++from public.drivers
++group by approval_status, is_online
++order by approval_status, is_online;

@@ -1,0 +1,9 @@
+RIDER X — MAPBOX
+
+1. Leia README_MAPBOX_MIGRATION.md.
+2. Rode flutter pub get nos apps Cliente e Motorista.
+3. Rode npm install no painel Admin.
+4. Publique route_directions e places_autocomplete.
+5. Defina MAPBOX_ACCESS_TOKEN nos Supabase secrets.
+
+O token público informado já está nos .env desta entrega.

@@ -1,0 +1,81 @@
+--- /mnt/data/riderx_1029_orig/riderx_work/apps/driver_app/lib/views/home/driver_home_page.dart	2026-07-23 14:02:28.000000000 +0000
++++ /mnt/data/riderx_fix_1030/riderx_work/apps/driver_app/lib/views/home/driver_home_page.dart	2026-07-25 00:07:54.400565093 +0000
+@@ -482,9 +482,7 @@
+           fit: StackFit.expand,
+           children: [
+             AppMapView(
+-              key: ValueKey(
+-                'full-driver-map-${current?.latitude}-${current?.longitude}',
+-              ),
++              key: const ValueKey('full-driver-map'),
+               currentPosition: current,
+               vehiclePosition: current,
+               showVehicleMarker: current != null,
+--- /mnt/data/riderx_1029_orig/riderx_work/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-25 00:01:45.000000000 +0000
++++ /mnt/data/riderx_fix_1030/riderx_work/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-25 00:07:54.400565093 +0000
+@@ -112,6 +112,9 @@
+   gmaps.LatLng? _lastRenderedRouteHead;
+   DateTime? _lastCameraUpdateAt;
+   bool _cameraMoveInFlight = false;
++  bool _vehicleUpdateInFlight = false;
++  bool _vehicleUpdatePending = false;
++  DateTime? _lastVehicleRenderAt;
+   bool _navigationFollowSuspended = false;
+   final Map<int, Offset> _activePointers = <int, Offset>{};
+   Offset? _gestureOrigin;
+@@ -636,6 +639,8 @@
+     _pickupSymbol = null;
+     _destinationSymbol = null;
+     _vehicleSymbol = null;
++    _vehicleUpdatePending = false;
++    _lastVehicleRenderAt = null;
+     _fleetSymbols.clear();
+     await _loadStyleImages();
+     await _syncAnnotations();
+@@ -792,7 +797,45 @@
+ 
+   Future<void> _updateVehicleSymbol() async {
+     if (!_styleLoaded || _controller == null || _vehicleSymbol == null) return;
+-    await _controller!.updateSymbol(_vehicleSymbol!, _vehicleOptions());
++
++    // MapLibre executa updateSymbol pela ponte nativa. Vários frames simultâneos
++    // podem chegar fora de ordem e provocar flicker no SurfaceView. Mantemos no
++    // máximo uma operação em voo e consolidamos frames intermediários.
++    _vehicleUpdatePending = true;
++    if (_vehicleUpdateInFlight) return;
++
++    _vehicleUpdateInFlight = true;
++    try {
++      while (_vehicleUpdatePending &&
++          _styleLoaded &&
++          _controller != null &&
++          _vehicleSymbol != null) {
++        _vehicleUpdatePending = false;
++
++        final now = DateTime.now();
++        final previous = _lastVehicleRenderAt;
++        if (previous != null) {
++          final remaining = 48 - now.difference(previous).inMilliseconds;
++          if (remaining > 0) {
++            await Future<void>.delayed(Duration(milliseconds: remaining));
++          }
++        }
++
++        final controller = _controller;
++        final symbol = _vehicleSymbol;
++        if (!_styleLoaded || controller == null || symbol == null) break;
++        await controller.updateSymbol(symbol, _vehicleOptions());
++        _lastVehicleRenderAt = DateTime.now();
++      }
++    } catch (_) {
++      // O estilo pode ser descartado durante troca de tema/tela. A próxima
++      // sincronização recria o símbolo sem desmontar o mapa inteiro.
++    } finally {
++      _vehicleUpdateInFlight = false;
++      if (_vehicleUpdatePending && mounted) {
++        scheduleMicrotask(_updateVehicleSymbol);
++      }
++    }
+   }
+ 
+   ml.SymbolOptions _vehicleOptions() {

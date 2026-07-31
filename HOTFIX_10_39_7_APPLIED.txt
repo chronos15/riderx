@@ -1,0 +1,11 @@
+Rider X — Hotfix 10.39.7
+
+Este marcador confirma que o pacote 10.39.7 foi extraído na raiz correta.
+
+Correções reais desta versão:
+- Free Drive Android isolado em RiderXFreeDriveActivity.
+- inicialização singleton do MapboxNavigationApp protegida por isSetup().
+- controles 2D/3D/NAV/som/recentralizar com paleta clara explícita.
+- polyline nativa sem atualização por RouteProgress e renderizações serializadas.
+- confirmação imediata de origem/destino pelo pino no app Cliente.
+- pino alinhado ao centro útil do mapa acima do bottom sheet.

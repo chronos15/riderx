@@ -1,0 +1,8 @@
+CHANGES_HOTFIX_10_21.patch
+LEIA-ME-HOTFIX-10.21.txt
+MANIFEST_HOTFIX_10_21.txt
+README_HOTFIX_ETAPA_10_21_STRIPE_CONNECT_BR_CAPABILITIES.md
+scripts/deploy_hotfix_10_21.ps1
+supabase/functions/_shared/stripe.ts
+supabase/functions/_shared/stripe_connect.ts
+supabase/functions/stripe_connect/index.ts

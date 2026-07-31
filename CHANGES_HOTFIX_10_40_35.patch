@@ -1,0 +1,4179 @@
+diff --git a/HOTFIX_10_40_35_APPLIED.txt b/HOTFIX_10_40_35_APPLIED.txt
+new file mode 100644
+index 0000000..83dc911
+--- /dev/null
++++ b/HOTFIX_10_40_35_APPLIED.txt
+@@ -0,0 +1,2 @@
++RiderX Hotfix 10.40.35 aplicado sobre o Hotfix 10.40.34.
++Adiciona localização atual rápida, seleção de pontos viários de embarque e alteração segura de origem/destino com recálculo e ajuste financeiro online.
+diff --git a/MANIFEST_HOTFIX_10_40_35.txt b/MANIFEST_HOTFIX_10_40_35.txt
+new file mode 100644
+index 0000000..e750538
+--- /dev/null
++++ b/MANIFEST_HOTFIX_10_40_35.txt
+@@ -0,0 +1,61 @@
++RiderX Hotfix 10.40.35 — Client Pickup & Secure Route Editing
++Base: RiderX Hotfix 10.40.34
++Escopo: client_app + Supabase migration/Edge Functions + validação
++
++ARQUIVOS DE PRODUTO — CLIENT APP
++[M] apps/client_app/lib/controllers/ride_controller.dart
++[A] apps/client_app/lib/models/pickup_candidate_model.dart
++[M] apps/client_app/lib/models/ride_model.dart
++[M] apps/client_app/lib/models/ride_request_model.dart
++[M] apps/client_app/lib/services/location_service.dart
++[M] apps/client_app/lib/services/ride_service.dart
++[M] apps/client_app/lib/views/home/client_home_page.dart
++[A] apps/client_app/lib/views/home/ride_route_change_page.dart
++[M] apps/client_app/lib/widgets/app_map_view.dart
++[M] apps/client_app/lib/widgets/map_models.dart
++[M] apps/client_app/lib/widgets/mapbox_app_map_view.dart
++[M] apps/client_app/lib/widgets/trip_planner_sheet.dart
++
++ARQUIVOS DE PRODUTO — SUPABASE
++[A] supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql
++[A] supabase/functions/update_ride_route/index.ts
++[M] supabase/functions/route_directions/index.ts
++[M] supabase/functions/create_payment_checkout/index.ts
++[M] supabase/functions/stripe_payment_webhook/index.ts
++[M] supabase/functions/_shared/stripe_connect.ts
++
++VALIDAÇÃO E DOCUMENTAÇÃO
++[A] scripts/verify_hotfix_10_40_35.py
++[A] docs/HOTFIX_10_40_35_CLIENT_PICKUP_ROUTE_EDITING.md
++[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_verifier.log
++[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_regression_verifiers.log
++[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_typescript_transpile.log
++[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_flutter_analyze.log
++[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_gradle_compile_debug_kotlin.log
++[A] artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_patch_apply.log
++[A] CHANGES_HOTFIX_10_40_35.patch (incluído no ZIP; não referencia a si próprio)
++
++RECURSOS
++- Atalho de localização atual por campo.
++- Três pontos de embarque viários após modalidade e antes da corrida.
++- Alteração de origem somente antes do embarque.
++- Alteração de destino durante a corrida.
++- Recálculo Mapbox e tarifa no servidor.
++- Cobrança complementar Stripe cartão/PIX.
++- Estorno parcial idempotente para redução.
++- Saga retomável e bloqueio de finalização durante ajuste.
++- Route revision para invalidar polylines antigas.
++
++NÃO ALTERADO
++- apps/driver_app
++- fluxo de pagamento físico existente
++- navegação Mapbox do motorista
++- autenticação
++
++DEPLOY OBRIGATÓRIO
++1. npx supabase db push
++2. npx supabase functions deploy route_directions
++3. npx supabase functions deploy update_ride_route
++4. npx supabase functions deploy create_payment_checkout
++5. npx supabase functions deploy stripe_payment_webhook
++6. Recompilar apps/client_app
+diff --git a/apps/client_app/lib/controllers/ride_controller.dart b/apps/client_app/lib/controllers/ride_controller.dart
+index 4c5d862..5e7fc77 100644
+--- a/apps/client_app/lib/controllers/ride_controller.dart
++++ b/apps/client_app/lib/controllers/ride_controller.dart
+@@ -940,7 +940,10 @@ class RideController extends ChangeNotifier {
+       rideRequestId: id,
+       onChange: (rideRequest) {
+         final previousStatus = currentRequest?.status;
++        final previousRouteRevision = currentRequest?.routeRevision ?? 0;
+         currentRequest = rideRequest;
++        final routeChanged = rideRequest.routeRevision != previousRouteRevision;
++        if (routeChanged) _resetLiveRouteGeometry();
+         if (rideRequest.status == 'searching') {
+           _startSearchCountdown();
+           if (previousStatus == 'awaiting_payment') {
+@@ -950,7 +953,9 @@ class RideController extends ChangeNotifier {
+           _stopSearchCountdown();
+         }
+         unawaited(
+-          _syncDriverTracking(forceRoute: liveRoutePoints.isEmpty),
++          _syncDriverTracking(
++            forceRoute: routeChanged || liveRoutePoints.isEmpty,
++          ),
+         );
+         notifyListeners();
+       },
+@@ -960,9 +965,12 @@ class RideController extends ChangeNotifier {
+       rideRequestId: id,
+       onChange: (ride) {
+         final previousStatus = currentRide?.status;
++        final previousRouteRevision = currentRide?.routeRevision ?? 0;
+         final previousPhase = _trackingPhase(previousStatus);
+         currentRide = ride;
+         final phaseChanged = previousPhase != _trackingPhase(ride.status);
++        final routeChanged = ride.routeRevision != previousRouteRevision;
++        if (routeChanged) _resetLiveRouteGeometry();
+         if (['queued', 'accepted', 'driver_arriving', 'driver_arrived', 'in_progress'].contains(ride.status)) {
+           stopNearbyOnlineDrivers();
+         }
+@@ -975,7 +983,8 @@ class RideController extends ChangeNotifier {
+         unawaited(_syncRideTrackingActivity(force: phaseChanged));
+         unawaited(
+           _syncDriverTracking(
+-            forceRoute: phaseChanged || liveRoutePoints.isEmpty,
++            forceRoute:
++                phaseChanged || routeChanged || liveRoutePoints.isEmpty,
+           ),
+         );
+         notifyListeners();
+@@ -1171,6 +1180,14 @@ class RideController extends ChangeNotifier {
+         ['accepted', 'driver_arriving', 'driver_arrived'].contains(ride.status);
+     if (route.headingToPickup != expectedHeadingToPickup) return;
+ 
++    final lastRouteChangeAt = ride.lastRouteChangeAt ??
++        currentRequest?.lastRouteChangeAt;
++    if (lastRouteChangeAt != null &&
++        (route.updatedAt == null ||
++            route.updatedAt!.isBefore(lastRouteChangeAt))) {
++      return;
++    }
++
+     final points = route.decodePoints();
+     if (points.length < 2) return;
+     final signature = '${route.routeId ?? ''}:${route.encodedPolyline.hashCode}';
+diff --git a/apps/client_app/lib/models/pickup_candidate_model.dart b/apps/client_app/lib/models/pickup_candidate_model.dart
+new file mode 100644
+index 0000000..f38e1e7
+--- /dev/null
++++ b/apps/client_app/lib/models/pickup_candidate_model.dart
+@@ -0,0 +1,51 @@
++import 'package:uber_client_app/core/maps/app_lat_lng.dart';
++import 'map_point_model.dart';
++
++class PickupCandidateModel {
++  final String id;
++  final String label;
++  final String address;
++  final double lat;
++  final double lng;
++  final int walkingDistanceM;
++  final double routeDistanceKm;
++  final int routeDurationMin;
++
++  const PickupCandidateModel({
++    required this.id,
++    required this.label,
++    required this.address,
++    required this.lat,
++    required this.lng,
++    required this.walkingDistanceM,
++    required this.routeDistanceKm,
++    required this.routeDurationMin,
++  });
++
++  factory PickupCandidateModel.fromMap(Map<String, dynamic> map) {
++    double number(dynamic value) =>
++        value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
++    int integer(dynamic value) =>
++        value is int ? value : (value is num ? value.round() : int.tryParse('$value') ?? 0);
++
++    return PickupCandidateModel(
++      id: '${map['id'] ?? ''}',
++      label: '${map['label'] ?? 'Ponto de embarque'}',
++      address: '${map['address'] ?? 'Ponto sugerido na via'}',
++      lat: number(map['lat']),
++      lng: number(map['lng']),
++      walkingDistanceM: integer(map['walking_distance_m']),
++      routeDistanceKm: number(map['route_distance_km']),
++      routeDurationMin: integer(map['route_duration_min']),
++    );
++  }
++
++  MapPoint get point => MapPoint(
++        label: label,
++        address: address,
++        lat: lat,
++        lng: lng,
++      );
++
++  LatLng get position => LatLng(lat, lng);
++}
+diff --git a/apps/client_app/lib/models/ride_model.dart b/apps/client_app/lib/models/ride_model.dart
+index 3d1102e..0ba1c99 100644
+--- a/apps/client_app/lib/models/ride_model.dart
++++ b/apps/client_app/lib/models/ride_model.dart
+@@ -4,6 +4,8 @@ class RideModel {
+   final String clientId;
+   final String driverId;
+   final String status;
++  final int routeRevision;
++  final DateTime? lastRouteChangeAt;
+   final String? pickupAddress;
+   final String? destinationAddress;
+   final double? pickupLat;
+@@ -51,6 +53,8 @@ class RideModel {
+     required this.clientId,
+     required this.driverId,
+     required this.status,
++    this.routeRevision = 0,
++    this.lastRouteChangeAt,
+     this.pickupAddress,
+     this.destinationAddress,
+     this.pickupLat,
+@@ -111,6 +115,8 @@ class RideModel {
+       clientId: map['client_id']?.toString() ?? '',
+       driverId: map['driver_id']?.toString() ?? '',
+       status: map['status']?.toString() ?? 'accepted',
++      routeRevision: int.tryParse('${map['route_revision'] ?? 0}') ?? 0,
++      lastRouteChangeAt: _dateValue(map['last_route_change_at']),
+       pickupAddress: map['pickup_address']?.toString(),
+       destinationAddress: map['destination_address']?.toString(),
+       pickupLat: _numValue(map['pickup_lat'])?.toDouble(),
+diff --git a/apps/client_app/lib/models/ride_request_model.dart b/apps/client_app/lib/models/ride_request_model.dart
+index feb0dde..3d90c7a 100644
+--- a/apps/client_app/lib/models/ride_request_model.dart
++++ b/apps/client_app/lib/models/ride_request_model.dart
+@@ -2,6 +2,8 @@ class RideRequestModel {
+   final String id;
+   final String clientId;
+   final String status;
++  final int routeRevision;
++  final DateTime? lastRouteChangeAt;
+   final String? pickupAddress;
+   final String? destinationAddress;
+   final double? pickupLat;
+@@ -33,6 +35,8 @@ class RideRequestModel {
+     required this.id,
+     required this.clientId,
+     required this.status,
++    this.routeRevision = 0,
++    this.lastRouteChangeAt,
+     this.pickupAddress,
+     this.destinationAddress,
+     this.pickupLat,
+@@ -72,6 +76,10 @@ class RideRequestModel {
+       id: map['id']?.toString() ?? '',
+       clientId: map['client_id']?.toString() ?? '',
+       status: map['status']?.toString() ?? 'searching',
++      routeRevision: int.tryParse('${map['route_revision'] ?? 0}') ?? 0,
++      lastRouteChangeAt: DateTime.tryParse(
++        '${map['last_route_change_at'] ?? ''}',
++      )?.toLocal(),
+       pickupAddress: map['pickup_address']?.toString(),
+       destinationAddress: map['destination_address']?.toString(),
+       pickupLat: _toDouble(map['pickup_lat']),
+diff --git a/apps/client_app/lib/services/location_service.dart b/apps/client_app/lib/services/location_service.dart
+index ff5c49e..d12768f 100644
+--- a/apps/client_app/lib/services/location_service.dart
++++ b/apps/client_app/lib/services/location_service.dart
+@@ -2,6 +2,7 @@ import 'dart:math' as math;
+ import 'package:geolocator/geolocator.dart';
+ import 'package:supabase_flutter/supabase_flutter.dart';
+ import '../models/map_point_model.dart';
++import '../models/pickup_candidate_model.dart';
+ import 'supabase_service.dart';
+ 
+ 
+@@ -236,6 +237,57 @@ class LocationService {
+     return const [];
+   }
+ 
++  Future<List<PickupCandidateModel>> pickupCandidates({
++    required MapPoint pickup,
++    required MapPoint destination,
++  }) async {
++    try {
++      final response = await SupabaseService.client.functions.invoke(
++        'route_directions',
++        body: {
++          'action': 'pickup_candidates',
++          'origin': {'lat': pickup.lat, 'lng': pickup.lng},
++          'destination': {
++            'lat': destination.lat,
++            'lng': destination.lng,
++          },
++        },
++      ).timeout(const Duration(seconds: 14));
++      final data = response.data;
++      if (data is Map) {
++        final raw = Map<String, dynamic>.from(data)['candidates'];
++        if (raw is List) {
++          return raw
++              .whereType<Map>()
++              .map((item) => PickupCandidateModel.fromMap(
++                    Map<String, dynamic>.from(item),
++                  ))
++              .where((item) =>
++                  item.lat.isFinite &&
++                  item.lng.isFinite &&
++                  item.lat.abs() <= 90 &&
++                  item.lng.abs() <= 180)
++              .take(3)
++              .toList(growable: false);
++        }
++      }
++    } catch (_) {
++      // O ponto exato escolhido pelo passageiro continua disponível como fallback.
++    }
++    return [
++      PickupCandidateModel(
++        id: 'pickup-current',
++        label: 'Local informado',
++        address: pickup.address,
++        lat: pickup.lat,
++        lng: pickup.lng,
++        walkingDistanceM: 0,
++        routeDistanceKm: 0,
++        routeDurationMin: 0,
++      ),
++    ];
++  }
++
+   Future<MapPoint> reversePoint(double lat, double lng, {required bool destination}) async {
+     final address = await reverseAddress(lat, lng) ?? 'Ponto selecionado no mapa';
+     return MapPoint(
+diff --git a/apps/client_app/lib/services/ride_service.dart b/apps/client_app/lib/services/ride_service.dart
+index 2e7bba1..2b717a7 100644
+--- a/apps/client_app/lib/services/ride_service.dart
++++ b/apps/client_app/lib/services/ride_service.dart
+@@ -427,14 +427,52 @@ class RideService {
+     return Map<String, dynamic>.from((response ?? {}) as Map);
+   }
+ 
++
++  Future<Map<String, dynamic>> updateRideRoute({
++    required String changeType,
++    String? pickupAddress,
++    double? pickupLat,
++    double? pickupLng,
++    String? destinationAddress,
++    double? destinationLat,
++    double? destinationLng,
++  }) {
++    return _invoke('update_ride_route', {
++      'change_type': changeType,
++      if (pickupAddress != null) 'pickup_address': pickupAddress,
++      if (pickupLat != null) 'pickup_lat': pickupLat,
++      if (pickupLng != null) 'pickup_lng': pickupLng,
++      if (destinationAddress != null) 'destination_address': destinationAddress,
++      if (destinationLat != null) 'destination_lat': destinationLat,
++      if (destinationLng != null) 'destination_lng': destinationLng,
++    });
++  }
++
++  Future<Map<String, dynamic>> cancelRideRouteChange(String routeChangeId) {
++    return _invoke('update_ride_route', {
++      'action': 'cancel',
++      'route_change_id': routeChangeId,
++    });
++  }
++
++  Future<Map<String, dynamic>> rideRouteChange(String routeChangeId) async {
++    final response = await _client.rpc(
++      'get_my_ride_route_change_rpc',
++      params: {'p_route_change_id': routeChangeId},
++    );
++    return Map<String, dynamic>.from((response ?? {}) as Map);
++  }
++
+   Future<Map<String, dynamic>> createPaymentCheckout({
+     String? rideId,
+     String? rideRequestId,
++    String? routeChangeId,
+     required String method,
+   }) {
+     return _invoke('create_payment_checkout', {
+       'ride_id': rideId,
+       'ride_request_id': rideRequestId,
++      'route_change_id': routeChangeId,
+       'method': method,
+     });
+   }
+@@ -442,12 +480,14 @@ class RideService {
+   Future<Map<String, dynamic>> paymentConfig({
+     String? rideId,
+     String? rideRequestId,
++    String? routeChangeId,
+     required String method,
+   }) {
+     return _invoke('create_payment_checkout', {
+       'action': 'payment_config',
+       'ride_id': rideId,
+       'ride_request_id': rideRequestId,
++      'route_change_id': routeChangeId,
+       'method': method,
+     });
+   }
+@@ -470,11 +510,13 @@ class RideService {
+   Future<Map<String, dynamic>> createPixPayment({
+     String? rideId,
+     String? rideRequestId,
++    String? routeChangeId,
+   }) {
+     return _invoke('create_payment_checkout', {
+       'action': 'create_pix',
+       'ride_id': rideId,
+       'ride_request_id': rideRequestId,
++      'route_change_id': routeChangeId,
+       'method': 'pix',
+     });
+   }
+@@ -482,11 +524,13 @@ class RideService {
+   Future<Map<String, dynamic>> createStripePaymentSheet({
+     String? rideId,
+     String? rideRequestId,
++    String? routeChangeId,
+   }) {
+     return _invoke('create_payment_checkout', {
+       'action': 'create_stripe_payment_sheet',
+       'ride_id': rideId,
+       'ride_request_id': rideRequestId,
++      'route_change_id': routeChangeId,
+       'method': 'card',
+     });
+   }
+@@ -494,12 +538,14 @@ class RideService {
+   Future<Map<String, dynamic>> syncOnlinePayment({
+     String? rideId,
+     String? rideRequestId,
++    String? routeChangeId,
+     required String method,
+   }) {
+     return _invoke('create_payment_checkout', {
+       'action': 'sync',
+       'ride_id': rideId,
+       'ride_request_id': rideRequestId,
++      'route_change_id': routeChangeId,
+       'method': method,
+     });
+   }
+diff --git a/apps/client_app/lib/views/home/client_home_page.dart b/apps/client_app/lib/views/home/client_home_page.dart
+index 6415b8d..9a7244b 100644
+--- a/apps/client_app/lib/views/home/client_home_page.dart
++++ b/apps/client_app/lib/views/home/client_home_page.dart
+@@ -10,6 +10,9 @@ import '../../controllers/map_controller.dart';
+ import '../../controllers/ride_controller.dart';
+ import '../../core/theme/app_theme.dart';
+ import '../../services/ride_service.dart';
++import '../../services/location_service.dart';
++import '../../models/map_point_model.dart';
++import '../../models/pickup_candidate_model.dart';
+ import '../../utils/client_ride_navigation_policy.dart';
+ import '../../widgets/app_button.dart';
+ import '../../widgets/app_map_view.dart';
+@@ -25,6 +28,7 @@ import 'payment_receipt_page.dart';
+ import 'ride_detail_page.dart';
+ import 'ride_rating_page.dart';
+ import 'ride_safety_page.dart';
++import 'ride_route_change_page.dart';
+ import 'support_page.dart';
+ import 'client_experience_pages.dart';
+ 
+@@ -52,6 +56,12 @@ class _ClientHomePageState extends State<ClientHomePage>
+   final NativeDriverTrackingMapController _driverTrackingMapController =
+       NativeDriverTrackingMapController();
+   bool _clientRideMap3D = true;
++  final LocationService _locationService = LocationService();
++  List<PickupCandidateModel> _pickupCandidates = const [];
++  String? _selectedPickupCandidateId;
++  bool _selectingPickupPoint = false;
++  bool _loadingPickupCandidates = false;
++  MapPoint? _pickupBeforeCandidateSelection;
+ 
+   bool get _isMoto => selectedCategory == 'x_moto';
+ 
+@@ -247,6 +257,127 @@ class _ClientHomePageState extends State<ClientHomePage>
+     });
+   }
+ 
++  Future<void> _preparePickupSelection() async {
++    if (_loadingPickupCandidates || _selectingPickupPoint) return;
++    final map = context.read<MapController>();
++    final pickup = map.pickup;
++    final destination = map.destination;
++    if (pickup == null || destination == null) {
++      ScaffoldMessenger.of(context).showSnackBar(
++        const SnackBar(content: Text('Confirme origem e destino primeiro.')),
++      );
++      return;
++    }
++
++    setState(() => _loadingPickupCandidates = true);
++    try {
++      final candidates = await _locationService.pickupCandidates(
++        pickup: pickup,
++        destination: destination,
++      );
++      if (!mounted) return;
++      _pickupBeforeCandidateSelection = pickup;
++      setState(() {
++        _pickupCandidates = candidates;
++        _selectedPickupCandidateId = candidates.first.id;
++        _selectingPickupPoint = true;
++      });
++      await _selectPickupCandidate(candidates.first, refreshPrice: true);
++    } catch (_) {
++      if (!mounted) return;
++      ScaffoldMessenger.of(context).showSnackBar(
++        const SnackBar(
++          content: Text('Não foi possível sugerir pontos na via. Tente novamente.'),
++        ),
++      );
++    } finally {
++      if (mounted) setState(() => _loadingPickupCandidates = false);
++    }
++  }
++
++  Future<void> _selectPickupCandidate(
++    PickupCandidateModel candidate, {
++    bool refreshPrice = true,
++  }) async {
++    if (!mounted) return;
++    setState(() => _selectedPickupCandidateId = candidate.id);
++    final map = context.read<MapController>();
++    map.setPickup(candidate.point);
++    pickupController.text = candidate.address;
++    if (refreshPrice && map.destination != null) {
++      await map.previewRouteFromCurrentPoints();
++      if (mounted) await _refreshCategoryOptions(silent: true);
++    }
++  }
++
++  Future<void> _cancelPickupSelection() async {
++    final original = _pickupBeforeCandidateSelection;
++    setState(() {
++      _selectingPickupPoint = false;
++      _pickupCandidates = const [];
++      _selectedPickupCandidateId = null;
++      _pickupBeforeCandidateSelection = null;
++    });
++    if (original == null) return;
++    final map = context.read<MapController>();
++    map.setPickup(original);
++    pickupController.text = original.address;
++    if (map.destination != null) {
++      await map.previewRouteFromCurrentPoints();
++      if (mounted) await _refreshCategoryOptions(silent: true);
++    }
++  }
++
++  Future<void> _confirmPickupSelection() async {
++    if (_selectedPickupCandidateId == null) return;
++    setState(() {
++      _selectingPickupPoint = false;
++      _pickupCandidates = const [];
++      _selectedPickupCandidateId = null;
++      _pickupBeforeCandidateSelection = null;
++    });
++    await _requestRide();
++  }
++
++  void _handlePickupMapTap(LatLng point) {
++    if (!_selectingPickupPoint || _pickupCandidates.isEmpty) return;
++    PickupCandidateModel? nearest;
++    var nearestMeters = double.infinity;
++    for (final candidate in _pickupCandidates) {
++      final meters = _distanceMeters(
++        point.latitude,
++        point.longitude,
++        candidate.lat,
++        candidate.lng,
++      );
++      if (meters < nearestMeters) {
++        nearestMeters = meters;
++        nearest = candidate;
++      }
++    }
++    if (nearest != null && nearestMeters <= 65) {
++      unawaited(_selectPickupCandidate(nearest));
++    }
++  }
++
++  static double _distanceMeters(
++    double lat1,
++    double lng1,
++    double lat2,
++    double lng2,
++  ) {
++    const radius = 6371000.0;
++    double radians(double value) => value * math.pi / 180;
++    final dLat = radians(lat2 - lat1);
++    final dLng = radians(lng2 - lng1);
++    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
++        math.cos(radians(lat1)) *
++            math.cos(radians(lat2)) *
++            math.sin(dLng / 2) *
++            math.sin(dLng / 2);
++    return radius * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
++  }
++
+   Future<void> _requestRide() async {
+     final map = context.read<MapController>();
+     if (pickupController.text.trim().isEmpty || destinationController.text.trim().isEmpty) {
+@@ -391,8 +522,13 @@ class _ClientHomePageState extends State<ClientHomePage>
+     final ridePickup = _point(activeRide?.pickupLat, activeRide?.pickupLng);
+     final rideDestination = _point(activeRide?.destinationLat, activeRide?.destinationLng);
+ 
+-    final mapPickup = map.pickup?.toLatLng() ?? ridePickup ?? requestPickup;
+-    final mapDestination = map.destination?.toLatLng() ?? rideDestination ?? requestDestination;
++    final hasActiveRoute = request != null || activeRide != null;
++    final mapPickup = hasActiveRoute
++        ? (ridePickup ?? requestPickup ?? map.pickup?.toLatLng())
++        : (map.pickup?.toLatLng() ?? ridePickup ?? requestPickup);
++    final mapDestination = hasActiveRoute
++        ? (rideDestination ?? requestDestination ?? map.destination?.toLatLng())
++        : (map.destination?.toLatLng() ?? rideDestination ?? requestDestination);
+     final pickingMapCenter = map.isPicking
+         ? (map.pickingCenter ??
+             (map.isPickingPickup ? mapPickup : mapDestination) ??
+@@ -454,6 +590,18 @@ class _ClientHomePageState extends State<ClientHomePage>
+             .toList()
+         : const <MapVehicleMarker>[];
+ 
++    final pickupMapMarkers = _selectingPickupPoint
++        ? _pickupCandidates
++            .map(
++              (candidate) => MapPickupMarker(
++                id: candidate.id,
++                position: candidate.position,
++                selected: candidate.id == _selectedPickupCandidateId,
++              ),
++            )
++            .toList(growable: false)
++        : const <MapPickupMarker>[];
++
+     if (!showMap) {
+       return _ClientMainShell(
+         index: _selectedTab,
+@@ -487,13 +635,20 @@ class _ClientHomePageState extends State<ClientHomePage>
+         child: LayoutBuilder(
+           builder: (context, constraints) {
+             final viewportHeight = constraints.maxHeight;
+-            final panelHeight = map.isPicking
++            final panelHeight = _selectingPickupPoint
+               ? _resolvePanelHeight(
+                   viewportHeight: viewportHeight,
+-                  factor: .30,
+-                  minimum: 230,
+-                  maximum: 320,
++                  factor: .42,
++                  minimum: 330,
++                  maximum: 430,
+                 )
++              : map.isPicking
++                  ? _resolvePanelHeight(
++                      viewportHeight: viewportHeight,
++                      factor: .30,
++                      minimum: 230,
++                      maximum: 320,
++                    )
+               : showCompactTrackingUi || showSearchCleanUi
+                   ? 138.0
+                   : ride.currentRequest != null || ride.currentRide != null
+@@ -574,6 +729,10 @@ class _ClientHomePageState extends State<ClientHomePage>
+                           onCameraMove: (center) => context
+                               .read<MapController>()
+                               .updatePickingCenter(center),
++                          onMapTap: _selectingPickupPoint
++                              ? _handlePickupMapTap
++                              : null,
++                          pickupMarkers: pickupMapMarkers,
+                           bottomPadding: panelHeight + 24,
+                           navigationMode: false,
+                           // O fallback não acompanha automaticamente. No Android,
+@@ -597,7 +756,9 @@ class _ClientHomePageState extends State<ClientHomePage>
+                         _MapRoundButton(
+                           icon: Icons.arrow_back_rounded,
+                           onTap: () {
+-                            if (map.isPicking) {
++                            if (_selectingPickupPoint) {
++                              unawaited(_cancelPickupSelection());
++                            } else if (map.isPicking) {
+                               context.read<MapController>().cancelPicking();
+                             } else if (map.route != null &&
+                                 ride.currentRequest == null) {
+@@ -654,7 +815,20 @@ class _ClientHomePageState extends State<ClientHomePage>
+                     ),
+                   ),
+                 ),
+-              if (map.isPicking)
++              if (_selectingPickupPoint)
++                _BottomSurface(
++                  height: panelHeight,
++                  child: _PickupCandidatePanel(
++                    candidates: _pickupCandidates,
++                    selectedId: _selectedPickupCandidateId,
++                    loading: map.loading || ride.categoryOptionsLoading,
++                    onSelected: (candidate) =>
++                        unawaited(_selectPickupCandidate(candidate)),
++                    onBack: () => unawaited(_cancelPickupSelection()),
++                    onConfirm: () => unawaited(_confirmPickupSelection()),
++                  ),
++                )
++              else if (map.isPicking)
+                 _BottomSurface(
+                   height: panelHeight,
+                   child: _PickOnMapPanel(
+@@ -703,7 +877,7 @@ class _ClientHomePageState extends State<ClientHomePage>
+                     pricingLoading: ride.categoryOptionsLoading,
+                     pricingError: ride.categoryOptionsError,
+                     coverageBlocked: !ride.routeServiceable,
+-                    loading: ride.loading || map.loading,
++                    loading: ride.loading || map.loading || _loadingPickupCandidates,
+                     error: ride.error ?? map.error,
+                     onRetryPrices: () => _refreshCategoryOptions(),
+                     onEditRoute: () =>
+@@ -724,7 +898,7 @@ class _ClientHomePageState extends State<ClientHomePage>
+                           paymentTiming = value.timing;
+                           paymentChannel = value.channel;
+                         }),
+-                    onConfirm: _requestRide,
++                    onConfirm: _preparePickupSelection,
+                   ),
+                 ),
+               ],
+@@ -1242,6 +1416,171 @@ class _BottomSurface extends StatelessWidget {
+   }
+ }
+ 
++class _PickupCandidatePanel extends StatelessWidget {
++  final List<PickupCandidateModel> candidates;
++  final String? selectedId;
++  final bool loading;
++  final ValueChanged<PickupCandidateModel> onSelected;
++  final VoidCallback onBack;
++  final VoidCallback onConfirm;
++
++  const _PickupCandidatePanel({
++    required this.candidates,
++    required this.selectedId,
++    required this.loading,
++    required this.onSelected,
++    required this.onBack,
++    required this.onConfirm,
++  });
++
++  @override
++  Widget build(BuildContext context) {
++    return Padding(
++      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.stretch,
++        children: [
++          Row(
++            children: [
++              _PanelBackButton(onTap: onBack),
++              const SizedBox(width: 12),
++              Expanded(
++                child: Column(
++                  crossAxisAlignment: CrossAxisAlignment.start,
++                  children: [
++                    Text(
++                      'Onde o motorista deve parar?',
++                      maxLines: 1,
++                      overflow: TextOverflow.ellipsis,
++                      style: TextStyle(
++                        color: AppTheme.textColor(context),
++                        fontSize: 19,
++                        fontWeight: FontWeight.w600,
++                      ),
++                    ),
++                    const SizedBox(height: 2),
++                    Text(
++                      'Escolha um ponto seguro e acessível na rua.',
++                      style: TextStyle(
++                        color: AppTheme.mutedColor(context),
++                        fontWeight: FontWeight.w300,
++                      ),
++                    ),
++                  ],
++                ),
++              ),
++            ],
++          ),
++          const SizedBox(height: 12),
++          Expanded(
++            child: ListView.separated(
++              itemCount: candidates.length,
++              separatorBuilder: (_, __) => const SizedBox(height: 8),
++              itemBuilder: (context, index) {
++                final candidate = candidates[index];
++                final selected = candidate.id == selectedId;
++                final walking = candidate.walkingDistanceM <= 5
++                    ? 'No local informado'
++                    : '${candidate.walkingDistanceM} m a pé';
++                return Material(
++                  color: selected
++                      ? AppTheme.softCardColor(context)
++                      : AppTheme.cardColor(context),
++                  borderRadius: BorderRadius.circular(15),
++                  child: InkWell(
++                    borderRadius: BorderRadius.circular(15),
++                    onTap: loading ? null : () => onSelected(candidate),
++                    child: Container(
++                      padding: const EdgeInsets.all(12),
++                      decoration: BoxDecoration(
++                        borderRadius: BorderRadius.circular(15),
++                        border: Border.all(
++                          color: selected
++                              ? AppTheme.textColor(context)
++                              : AppTheme.borderColor(context),
++                          width: selected ? 1.8 : 1,
++                        ),
++                      ),
++                      child: Row(
++                        children: [
++                          Container(
++                            width: 34,
++                            height: 34,
++                            decoration: BoxDecoration(
++                              color: selected
++                                  ? AppTheme.textColor(context)
++                                  : AppTheme.softCardColor(context),
++                              shape: BoxShape.circle,
++                            ),
++                            alignment: Alignment.center,
++                            child: Text(
++                              '${index + 1}',
++                              style: TextStyle(
++                                color: selected
++                                    ? AppTheme.cardColor(context)
++                                    : AppTheme.textColor(context),
++                                fontWeight: FontWeight.w700,
++                              ),
++                            ),
++                          ),
++                          const SizedBox(width: 12),
++                          Expanded(
++                            child: Column(
++                              crossAxisAlignment: CrossAxisAlignment.start,
++                              children: [
++                                Text(
++                                  candidate.address,
++                                  maxLines: 1,
++                                  overflow: TextOverflow.ellipsis,
++                                  style: TextStyle(
++                                    color: AppTheme.textColor(context),
++                                    fontWeight: FontWeight.w500,
++                                  ),
++                                ),
++                                const SizedBox(height: 3),
++                                Text(
++                                  '$walking • ${candidate.routeDurationMin} min até o destino',
++                                  maxLines: 1,
++                                  overflow: TextOverflow.ellipsis,
++                                  style: TextStyle(
++                                    color: AppTheme.mutedColor(context),
++                                    fontSize: 13,
++                                    fontWeight: FontWeight.w300,
++                                  ),
++                                ),
++                              ],
++                            ),
++                          ),
++                          Icon(
++                            selected
++                                ? Icons.check_circle_rounded
++                                : Icons.radio_button_unchecked_rounded,
++                            color: selected
++                                ? AppTheme.textColor(context)
++                                : AppTheme.mutedColor(context),
++                          ),
++                        ],
++                      ),
++                    ),
++                  ),
++                );
++              },
++            ),
++          ),
++          const SizedBox(height: 10),
++          AppButton(
++            height: 54,
++            label: 'Confirmar ponto de partida',
++            icon: Icons.location_on_rounded,
++            loading: loading,
++            onPressed: selectedId == null || loading ? null : onConfirm,
++          ),
++        ],
++      ),
++    );
++  }
++}
++
+ class _PickOnMapPanel extends StatelessWidget {
+   final TextEditingController pickupController;
+   final TextEditingController destinationController;
+@@ -2472,6 +2811,67 @@ class _ActiveRidePanel extends StatelessWidget {
+             const SizedBox(height: 14),
+             const _DriverSearchProgressCard(),
+           ],
++          if (const {
++            'awaiting_payment',
++            'searching',
++            'queued',
++            'accepted',
++            'driver_arriving',
++            'driver_arrived',
++            'in_progress',
++          }.contains(status)) ...[
++            const SizedBox(height: 14),
++            Row(
++              children: [
++                if (status != 'in_progress' &&
++                    currentRide?.boardingConfirmedAt == null) ...[
++                  Expanded(
++                    child: AppButton(
++                      label: 'Alterar partida',
++                      icon: Icons.trip_origin_rounded,
++                      variant: AppButtonVariant.secondary,
++                      onPressed: () async {
++                        final changed = await Navigator.of(context).push<bool>(
++                          MaterialPageRoute(
++                            builder: (_) => const RideRouteChangePage(
++                              changeType: 'pickup',
++                            ),
++                          ),
++                        );
++                        if (changed == true && context.mounted) {
++                          await context.read<RideController>().loadActiveRide(
++                                silent: true,
++                              );
++                        }
++                      },
++                    ),
++                  ),
++                  const SizedBox(width: 10),
++                ],
++                Expanded(
++                  child: AppButton(
++                    label: 'Alterar destino',
++                    icon: Icons.location_on_outlined,
++                    variant: AppButtonVariant.secondary,
++                    onPressed: () async {
++                      final changed = await Navigator.of(context).push<bool>(
++                        MaterialPageRoute(
++                          builder: (_) => const RideRouteChangePage(
++                            changeType: 'destination',
++                          ),
++                        ),
++                      );
++                      if (changed == true && context.mounted) {
++                        await context.read<RideController>().loadActiveRide(
++                              silent: true,
++                            );
++                      }
++                    },
++                  ),
++                ),
++              ],
++            ),
++          ],
+           if (status == 'queued' || status == 'driver_arriving' || status == 'accepted' || status == 'driver_arrived') ...[
+             const SizedBox(height: 14),
+             const _DriverFoundCard(),
+diff --git a/apps/client_app/lib/views/home/ride_route_change_page.dart b/apps/client_app/lib/views/home/ride_route_change_page.dart
+new file mode 100644
+index 0000000..fb8d849
+--- /dev/null
++++ b/apps/client_app/lib/views/home/ride_route_change_page.dart
+@@ -0,0 +1,603 @@
++import 'dart:async';
++import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
++import 'package:provider/provider.dart';
++import '../../controllers/ride_controller.dart';
++import '../../core/theme/app_theme.dart';
++import '../../models/map_point_model.dart';
++import '../../services/location_service.dart';
++import '../../services/ride_service.dart';
++import '../../services/stripe_payment_service.dart';
++import '../../widgets/app_button.dart';
++import '../../widgets/app_card.dart';
++
++class RideRouteChangePage extends StatefulWidget {
++  final String changeType;
++  const RideRouteChangePage({super.key, required this.changeType})
++      : assert(changeType == 'pickup' || changeType == 'destination');
++
++  @override
++  State<RideRouteChangePage> createState() => _RideRouteChangePageState();
++}
++
++class _RideRouteChangePageState extends State<RideRouteChangePage> {
++  final _location = LocationService();
++  final _service = RideService();
++  final _controller = TextEditingController();
++  final _focus = FocusNode();
++  Timer? _debounce;
++  String _session = LocationService.newPlacesSessionToken();
++  List<LocationSuggestion> _suggestions = const [];
++  MapPoint? _selected;
++  bool _searching = false;
++  bool _locating = false;
++  bool _submitting = false;
++  String? _error;
++
++  bool get isPickup => widget.changeType == 'pickup';
++
++  @override
++  void dispose() {
++    _debounce?.cancel();
++    _controller.dispose();
++    _focus.dispose();
++    super.dispose();
++  }
++
++  void _search(String value) {
++    _selected = null;
++    _debounce?.cancel();
++    final query = value.trim();
++    if (query.length < 2) {
++      setState(() => _suggestions = const []);
++      return;
++    }
++    _debounce = Timer(const Duration(milliseconds: 320), () async {
++      if (!mounted) return;
++      setState(() => _searching = true);
++      try {
++        final ride = context.read<RideController>();
++        final request = ride.currentRequest;
++        final current = ride.currentRide;
++        final near = MapPoint(
++          label: 'Corrida atual',
++          address: isPickup
++              ? request?.pickupAddress ?? current?.pickupAddress ?? ''
++              : request?.destinationAddress ?? current?.destinationAddress ?? '',
++          lat: isPickup
++              ? request?.pickupLat ?? current?.pickupLat ?? LocationService.fallbackPickup.lat
++              : request?.destinationLat ?? current?.destinationLat ?? LocationService.fallbackDestination.lat,
++          lng: isPickup
++              ? request?.pickupLng ?? current?.pickupLng ?? LocationService.fallbackPickup.lng
++              : request?.destinationLng ?? current?.destinationLng ?? LocationService.fallbackDestination.lng,
++        );
++        final items = await _location.searchPlaces(
++          query,
++          near: near,
++          sessionToken: _session,
++        );
++        if (mounted && _controller.text.trim() == query) {
++          setState(() => _suggestions = items);
++        }
++      } catch (_) {
++        if (mounted) setState(() => _suggestions = const []);
++      } finally {
++        if (mounted) setState(() => _searching = false);
++      }
++    });
++  }
++
++  Future<void> _choose(LocationSuggestion suggestion) async {
++    setState(() {
++      _searching = true;
++      _error = null;
++    });
++    try {
++      final point = await _location.pointFromSuggestion(
++        suggestion,
++        destination: !isPickup,
++        sessionToken: _session,
++      );
++      if (!mounted) return;
++      setState(() {
++        _selected = point;
++        _controller.text = point.address;
++        _suggestions = const [];
++        _session = LocationService.newPlacesSessionToken();
++      });
++      _focus.unfocus();
++    } catch (error) {
++      if (mounted) {
++        setState(() => _error = error.toString().replaceAll('Exception:', '').trim());
++      }
++    } finally {
++      if (mounted) setState(() => _searching = false);
++    }
++  }
++
++  Future<void> _useCurrentLocation() async {
++    if (_locating) return;
++    setState(() {
++      _locating = true;
++      _error = null;
++    });
++    try {
++      final point = await _location.currentPosition(
++        addressLabel: isPickup ? 'Minha localização atual' : 'Destino na localização atual',
++      );
++      if (!mounted) return;
++      setState(() {
++        _selected = point;
++        _controller.text = point.address;
++        _suggestions = const [];
++      });
++      _focus.unfocus();
++    } catch (error) {
++      if (mounted) setState(() => _error = error.toString());
++    } finally {
++      if (mounted) setState(() => _locating = false);
++    }
++  }
++
++  Future<void> _submit() async {
++    final point = _selected;
++    if (point == null || _submitting) {
++      setState(() => _error = 'Selecione um endereço válido na lista.');
++      return;
++    }
++    setState(() {
++      _submitting = true;
++      _error = null;
++    });
++    try {
++      final result = await _service.updateRideRoute(
++        changeType: widget.changeType,
++        pickupAddress: isPickup ? point.address : null,
++        pickupLat: isPickup ? point.lat : null,
++        pickupLng: isPickup ? point.lng : null,
++        destinationAddress: !isPickup ? point.address : null,
++        destinationLat: !isPickup ? point.lat : null,
++        destinationLng: !isPickup ? point.lng : null,
++      );
++      if (!mounted) return;
++      final oldPrice = num.tryParse('${result['old_price'] ?? 0}')?.toDouble() ?? 0;
++      final newPrice = num.tryParse('${result['new_price'] ?? 0}')?.toDouble() ?? 0;
++      final delta = num.tryParse('${result['price_delta'] ?? 0}')?.toDouble() ?? 0;
++      final change = result['route_change'] is Map
++          ? Map<String, dynamic>.from(result['route_change'] as Map)
++          : <String, dynamic>{};
++      if (result['requires_payment'] == true) {
++        final confirmed = await showDialog<bool>(
++          context: context,
++          builder: (dialogContext) => AlertDialog(
++            title: const Text('Confirmar nova rota'),
++            content: Text(
++              'A corrida passa de ${_money(oldPrice)} para ${_money(newPrice)}. '
++              'Para aplicar a mudança, será necessário pagar mais ${_money(delta)}.',
++            ),
++            actions: [
++              TextButton(
++                onPressed: () => Navigator.of(dialogContext).pop(false),
++                child: const Text('Agora não'),
++              ),
++              FilledButton(
++                onPressed: () => Navigator.of(dialogContext).pop(true),
++                child: const Text('Continuar'),
++              ),
++            ],
++          ),
++        );
++        if (confirmed != true) {
++          try {
++            await _service.cancelRideRouteChange('${change['id'] ?? ''}');
++          } catch (_) {}
++          return;
++        }
++        if (!mounted) return;
++        final applied = await Navigator.of(context).push<bool>(
++          MaterialPageRoute(
++            builder: (_) => RouteAdjustmentPaymentPage(
++              routeChangeId: '${change['id'] ?? ''}',
++            ),
++          ),
++        );
++        if (applied == true && mounted) {
++          await context.read<RideController>().loadActiveRide(silent: true);
++          if (mounted) Navigator.of(context).pop(true);
++        }
++        return;
++      }
++
++      await context.read<RideController>().loadActiveRide(silent: true);
++      if (!mounted) return;
++      final refund = num.tryParse('${result['refund_amount'] ?? 0}')?.toDouble() ?? 0;
++      ScaffoldMessenger.of(context).showSnackBar(
++        SnackBar(
++          content: Text(
++            refund > 0
++                ? 'Rota alterada. Estorno parcial de ${_money(refund)} solicitado à Stripe.'
++                : 'Rota e valor atualizados com sucesso.',
++          ),
++        ),
++      );
++      Navigator.of(context).pop(true);
++    } catch (error) {
++      if (mounted) {
++        setState(() => _error = error.toString().replaceAll('Exception:', '').trim());
++      }
++    } finally {
++      if (mounted) setState(() => _submitting = false);
++    }
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final ride = context.watch<RideController>();
++    final request = ride.currentRequest;
++    final current = ride.currentRide;
++    final currentAddress = isPickup
++        ? request?.pickupAddress ?? current?.pickupAddress ?? '-'
++        : request?.destinationAddress ?? current?.destinationAddress ?? '-';
++    return Scaffold(
++      appBar: AppBar(
++        title: Text(isPickup ? 'Alterar local de partida' : 'Alterar destino'),
++      ),
++      body: SafeArea(
++        child: ListView(
++          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
++          children: [
++            AppCard(
++              child: Column(
++                crossAxisAlignment: CrossAxisAlignment.start,
++                children: [
++                  Text(
++                    isPickup ? 'Partida atual' : 'Destino atual',
++                    style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 12),
++                  ),
++                  const SizedBox(height: 5),
++                  Text(currentAddress, style: const TextStyle(fontWeight: FontWeight.w600)),
++                ],
++              ),
++            ),
++            const SizedBox(height: 16),
++            TextField(
++              controller: _controller,
++              focusNode: _focus,
++              onChanged: _search,
++              textInputAction: TextInputAction.search,
++              decoration: InputDecoration(
++                labelText: isPickup ? 'Nova partida' : 'Novo destino',
++                hintText: 'Digite rua, número ou local',
++                prefixIcon: Icon(isPickup ? Icons.trip_origin_rounded : Icons.location_on_rounded),
++                suffixIcon: _searching
++                    ? const Padding(
++                        padding: EdgeInsets.all(14),
++                        child: SizedBox.square(
++                          dimension: 18,
++                          child: CircularProgressIndicator(strokeWidth: 2),
++                        ),
++                      )
++                    : null,
++              ),
++            ),
++            const SizedBox(height: 8),
++            TextButton.icon(
++              onPressed: _locating ? null : _useCurrentLocation,
++              icon: _locating
++                  ? const SizedBox.square(dimension: 17, child: CircularProgressIndicator(strokeWidth: 2))
++                  : const Icon(Icons.my_location_rounded),
++              label: Text(isPickup ? 'Usar minha localização atual' : 'Usar localização atual como destino'),
++            ),
++            if (_suggestions.isNotEmpty) ...[
++              const SizedBox(height: 8),
++              AppCard(
++                padding: EdgeInsets.zero,
++                child: Column(
++                  children: [
++                    for (var index = 0; index < _suggestions.length; index++) ...[
++                      ListTile(
++                        leading: const Icon(Icons.place_outlined),
++                        title: Text(_suggestions[index].title),
++                        subtitle: _suggestions[index].subtitle.isEmpty
++                            ? null
++                            : Text(_suggestions[index].subtitle),
++                        onTap: () => _choose(_suggestions[index]),
++                      ),
++                      if (index != _suggestions.length - 1) const Divider(height: 1),
++                    ],
++                  ],
++                ),
++              ),
++            ],
++            if (_selected != null) ...[
++              const SizedBox(height: 14),
++              AppCard(
++                child: Row(
++                  children: [
++                    const Icon(Icons.check_circle_rounded, color: Colors.green),
++                    const SizedBox(width: 10),
++                    Expanded(child: Text(_selected!.address)),
++                  ],
++                ),
++              ),
++            ],
++            if (_error != null) ...[
++              const SizedBox(height: 12),
++              Text(_error!, style: const TextStyle(color: Colors.red)),
++            ],
++            const SizedBox(height: 22),
++            AppButton(
++              label: 'Recalcular e confirmar',
++              icon: Icons.route_rounded,
++              loading: _submitting,
++              onPressed: _selected == null ? null : _submit,
++            ),
++            const SizedBox(height: 10),
++            Text(
++              isPickup
++                  ? 'A partida só pode ser alterada antes do embarque. O motorista será avisado e a navegação será recalculada.'
++                  : 'O valor pode aumentar ou diminuir. Pagamentos online recebem cobrança complementar ou estorno parcial antes da rota ser aplicada.',
++              style: TextStyle(color: AppTheme.mutedColor(context), height: 1.35),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
++class RouteAdjustmentPaymentPage extends StatefulWidget {
++  final String routeChangeId;
++  const RouteAdjustmentPaymentPage({super.key, required this.routeChangeId});
++
++  @override
++  State<RouteAdjustmentPaymentPage> createState() => _RouteAdjustmentPaymentPageState();
++}
++
++class _RouteAdjustmentPaymentPageState extends State<RouteAdjustmentPaymentPage> {
++  final _service = RideService();
++  Map<String, dynamic>? _data;
++  Timer? _timer;
++  bool _loading = true;
++  bool _paying = false;
++  bool _allowPop = false;
++  String? _error;
++
++  Map<String, dynamic> get change => _data?['route_change'] is Map
++      ? Map<String, dynamic>.from(_data!['route_change'] as Map)
++      : <String, dynamic>{};
++  Map<String, dynamic> get transaction => _data?['transaction'] is Map
++      ? Map<String, dynamic>.from(_data!['transaction'] as Map)
++      : <String, dynamic>{};
++
++  @override
++  void initState() {
++    super.initState();
++    _load();
++    _timer = Timer.periodic(const Duration(seconds: 4), (_) => _sync());
++  }
++
++  @override
++  void dispose() {
++    _timer?.cancel();
++    super.dispose();
++  }
++
++  Future<void> _load({bool silent = false}) async {
++    if (!silent && mounted) setState(() => _loading = true);
++    try {
++      final data = await _service.rideRouteChange(widget.routeChangeId);
++      if (!mounted) return;
++      setState(() {
++        _data = data;
++        _error = null;
++      });
++      if ('${change['status']}' == 'applied') {
++        _timer?.cancel();
++        await context.read<RideController>().loadActiveRide(silent: true);
++        if (mounted) {
++          _allowPop = true;
++          Navigator.of(context).pop(true);
++        }
++      }
++    } catch (error) {
++      if (mounted && !silent) setState(() => _error = error.toString());
++    } finally {
++      if (mounted && !silent) setState(() => _loading = false);
++    }
++  }
++
++  Future<void> _sync() async {
++    if (_paying || !mounted) return;
++    final providerId = '${transaction['provider_payment_id'] ?? ''}';
++    if (providerId.isNotEmpty) {
++      try {
++        await _service.syncOnlinePayment(
++          routeChangeId: widget.routeChangeId,
++          method: '${change['payment_method'] ?? 'card'}',
++        );
++      } catch (_) {}
++    }
++    await _load(silent: true);
++  }
++
++  Future<void> _pay() async {
++    if (_paying) return;
++    setState(() {
++      _paying = true;
++      _error = null;
++    });
++    try {
++      final method = '${change['payment_method'] ?? 'card'}'.toLowerCase();
++      if (method == 'pix') {
++        await _service.createPixPayment(routeChangeId: widget.routeChangeId);
++        await _load(silent: true);
++      } else {
++        final result = await _service.createStripePaymentSheet(
++          routeChangeId: widget.routeChangeId,
++        );
++        if (result['already_paid'] == true) {
++          await _load(silent: true);
++          return;
++        }
++        final completed = await StripePaymentService.instance.presentPaymentSheet(
++          publishableKey: '${result['publishable_key'] ?? ''}',
++          paymentIntentClientSecret: '${result['payment_intent_client_secret'] ?? ''}',
++          merchantDisplayName: '${result['merchant_display_name'] ?? 'Rider X'}',
++          merchantCountryCode: '${result['merchant_country_code'] ?? 'BR'}',
++          environment: '${result['environment'] ?? 'test'}',
++          darkMode: Theme.of(context).brightness == Brightness.dark,
++          appleMerchantId: '${result['apple_merchant_id'] ?? ''}',
++          customerEmail: '${result['customer_email'] ?? ''}',
++          customerId: '${result['customer_id'] ?? ''}',
++          customerEphemeralKeySecret: '${result['customer_ephemeral_key_secret'] ?? ''}',
++        );
++        if (completed) {
++          await _service.syncOnlinePayment(
++            routeChangeId: widget.routeChangeId,
++            method: 'card',
++          );
++          await _load(silent: true);
++        }
++      }
++    } catch (error) {
++      if (mounted) setState(() => _error = error.toString().replaceAll('Exception:', '').trim());
++    } finally {
++      if (mounted) setState(() => _paying = false);
++    }
++  }
++
++  Future<void> _cancelAdjustment() async {
++    if (_paying) return;
++    final confirmed = await showDialog<bool>(
++      context: context,
++      builder: (dialogContext) => AlertDialog(
++        title: const Text('Cancelar alteração?'),
++        content: const Text(
++          'A rota atual continuará sem mudanças. Uma cobrança ainda não confirmada será cancelada.',
++        ),
++        actions: [
++          TextButton(
++            onPressed: () => Navigator.of(dialogContext).pop(false),
++            child: const Text('Voltar'),
++          ),
++          FilledButton(
++            onPressed: () => Navigator.of(dialogContext).pop(true),
++            child: const Text('Cancelar alteração'),
++          ),
++        ],
++      ),
++    );
++    if (confirmed != true || !mounted) return;
++    setState(() => _paying = true);
++    try {
++      await _service.cancelRideRouteChange(widget.routeChangeId);
++      if (mounted) {
++        _allowPop = true;
++        Navigator.of(context).pop(false);
++      }
++    } catch (error) {
++      if (mounted) setState(() => _error = error.toString());
++    } finally {
++      if (mounted) setState(() => _paying = false);
++    }
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final amount = num.tryParse('${change['additional_charge_amount'] ?? 0}')?.toDouble() ?? 0;
++    final method = '${change['payment_method'] ?? 'card'}'.toLowerCase();
++    final pixCode = '${transaction['pix_qr_code'] ?? ''}';
++    final pixImage = '${transaction['pix_qr_code_base64'] ?? ''}';
++    return WillPopScope(
++      onWillPop: () async {
++        if (_allowPop) return true;
++        await _cancelAdjustment();
++        return false;
++      },
++      child: Scaffold(
++        appBar: AppBar(title: const Text('Diferença da nova rota')),
++        body: _loading
++          ? const Center(child: CircularProgressIndicator())
++          : ListView(
++              padding: const EdgeInsets.all(20),
++              children: [
++                AppCard(
++                  child: Column(
++                    children: [
++                      const Icon(Icons.route_rounded, size: 42),
++                      const SizedBox(height: 12),
++                      const Text('Cobrança complementar'),
++                      const SizedBox(height: 4),
++                      Text(_money(amount), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
++                      const SizedBox(height: 8),
++                      Text(
++                        'A nova rota só será enviada ao motorista depois da confirmação.',
++                        textAlign: TextAlign.center,
++                        style: TextStyle(color: AppTheme.mutedColor(context)),
++                      ),
++                    ],
++                  ),
++                ),
++                if (method == 'pix' && pixImage.startsWith('http')) ...[
++                  const SizedBox(height: 16),
++                  Center(child: Image.network(pixImage, width: 220, height: 220)),
++                ],
++                if (method == 'pix' && pixCode.isNotEmpty) ...[
++                  const SizedBox(height: 12),
++                  AppCard(
++                    child: Column(
++                      crossAxisAlignment: CrossAxisAlignment.stretch,
++                      children: [
++                        const Text('PIX copia e cola', style: TextStyle(fontWeight: FontWeight.w600)),
++                        const SizedBox(height: 8),
++                        SelectableText(pixCode, maxLines: 5),
++                        const SizedBox(height: 8),
++                        TextButton.icon(
++                          onPressed: () async {
++                            await Clipboard.setData(ClipboardData(text: pixCode));
++                            if (mounted) {
++                              ScaffoldMessenger.of(context).showSnackBar(
++                                const SnackBar(content: Text('Código PIX copiado.')),
++                              );
++                            }
++                          },
++                          icon: const Icon(Icons.copy_rounded),
++                          label: const Text('Copiar código'),
++                        ),
++                      ],
++                    ),
++                  ),
++                ],
++                if (_error != null) ...[
++                  const SizedBox(height: 12),
++                  Text(_error!, style: const TextStyle(color: Colors.red)),
++                ],
++                const SizedBox(height: 20),
++                AppButton(
++                  label: method == 'pix' && pixCode.isNotEmpty
++                      ? 'Já paguei, verificar'
++                      : method == 'pix'
++                          ? 'Gerar PIX'
++                          : 'Pagar diferença',
++                  icon: method == 'pix' ? Icons.pix_rounded : Icons.credit_card_rounded,
++                  loading: _paying,
++                  onPressed: method == 'pix' && pixCode.isNotEmpty ? _sync : _pay,
++                ),
++                const SizedBox(height: 10),
++                AppButton(
++                  label: 'Manter rota atual',
++                  icon: Icons.close_rounded,
++                  variant: AppButtonVariant.secondary,
++                  loading: _paying,
++                  onPressed: _cancelAdjustment,
++                ),
++              ],
++            ),
++      ),
++    );
++  }
++}
++
++String _money(double value) =>
++    'R\$ ${value.toStringAsFixed(2).replaceAll('.', ',')}';
+diff --git a/apps/client_app/lib/widgets/app_map_view.dart b/apps/client_app/lib/widgets/app_map_view.dart
+index fe62166..37833d8 100644
+--- a/apps/client_app/lib/widgets/app_map_view.dart
++++ b/apps/client_app/lib/widgets/app_map_view.dart
+@@ -29,6 +29,7 @@ class AppMapView extends StatelessWidget {
+   final bool followVehicle;
+   final double navigationZoom;
+   final List<MapVehicleMarker> nearbyVehicles;
++  final List<MapPickupMarker> pickupMarkers;
+ 
+   const AppMapView({
+     super.key,
+@@ -55,6 +56,7 @@ class AppMapView extends StatelessWidget {
+     this.followVehicle = false,
+     this.navigationZoom = 17.4,
+     this.nearbyVehicles = const [],
++    this.pickupMarkers = const [],
+   });
+ 
+   @override
+@@ -85,6 +87,7 @@ class AppMapView extends StatelessWidget {
+       followVehicle: followVehicle,
+       navigationZoom: navigationZoom,
+       nearbyVehicles: nearbyVehicles,
++      pickupMarkers: pickupMarkers,
+     );
+   }
+ }
+diff --git a/apps/client_app/lib/widgets/map_models.dart b/apps/client_app/lib/widgets/map_models.dart
+index 7d0d2f0..313b4df 100644
+--- a/apps/client_app/lib/widgets/map_models.dart
++++ b/apps/client_app/lib/widgets/map_models.dart
+@@ -13,3 +13,15 @@ class MapVehicleMarker {
+     this.vehicleType = 'car',
+   });
+ }
++
++class MapPickupMarker {
++  final String id;
++  final LatLng position;
++  final bool selected;
++
++  const MapPickupMarker({
++    required this.id,
++    required this.position,
++    this.selected = false,
++  });
++}
+diff --git a/apps/client_app/lib/widgets/mapbox_app_map_view.dart b/apps/client_app/lib/widgets/mapbox_app_map_view.dart
+index cd01a76..83f3435 100644
+--- a/apps/client_app/lib/widgets/mapbox_app_map_view.dart
++++ b/apps/client_app/lib/widgets/mapbox_app_map_view.dart
+@@ -36,6 +36,7 @@ class MapboxAppMapView extends StatefulWidget {
+   final bool followVehicle;
+   final double navigationZoom;
+   final List<MapVehicleMarker> nearbyVehicles;
++  final List<MapPickupMarker> pickupMarkers;
+ 
+   const MapboxAppMapView({
+     super.key,
+@@ -62,6 +63,7 @@ class MapboxAppMapView extends StatefulWidget {
+     this.followVehicle = false,
+     this.navigationZoom = 17.4,
+     this.nearbyVehicles = const [],
++    this.pickupMarkers = const [],
+   });
+ 
+   @override
+@@ -76,6 +78,7 @@ class _MapboxAppMapViewState extends State<MapboxAppMapView>
+   mb.PointAnnotationManager? _destinationManager;
+   mb.PointAnnotationManager? _vehicleManager;
+   mb.PointAnnotationManager? _fleetManager;
++  mb.CircleAnnotationManager? _pickupCandidatesManager;
+   mb.PointAnnotation? _vehicleAnnotation;
+   List<mb.PolylineAnnotation> _routeAnnotations = const [];
+   String? _renderedRouteSignature;
+@@ -356,6 +359,10 @@ class _MapboxAppMapViewState extends State<MapboxAppMapView>
+     _fleetManager = await map.annotations.createPointAnnotationManager(
+       id: 'riderx-nearby-vehicles',
+     );
++    _pickupCandidatesManager =
++        await map.annotations.createCircleAnnotationManager(
++      id: 'riderx-pickup-candidates',
++    );
+     _carImage ??= await _loadAsset('assets/vehicles/car_top.png');
+     _motoImage ??= await _loadAsset('assets/vehicles/moto_top.png');
+     _navigationArrowImage ??=
+@@ -397,6 +404,7 @@ class _MapboxAppMapViewState extends State<MapboxAppMapView>
+         _syncRoute(),
+         _syncEndpoints(),
+         _syncFleet(),
++        _syncPickupCandidates(),
+       ]);
+       await _syncVehicle();
+     } finally {
+@@ -468,6 +476,32 @@ class _MapboxAppMapViewState extends State<MapboxAppMapView>
+     _renderedRouteSignature = signature;
+   }
+ 
++  Future<void> _syncPickupCandidates() async {
++    final manager = _pickupCandidatesManager;
++    if (manager == null) return;
++    await manager.deleteAll();
++    if (widget.pickupMarkers.isEmpty) return;
++
++    final options = widget.pickupMarkers
++        .map(
++          (marker) => mb.CircleAnnotationOptions(
++            geometry: _point(marker.position),
++            circleColor:
++                marker.selected ? 0xFF111111 : 0xFF276EF1,
++            circleRadius: marker.selected ? 11 : 9,
++            circleStrokeColor: 0xFFFFFFFF,
++            circleStrokeWidth: marker.selected ? 4 : 3,
++            circleSortKey: marker.selected ? 30 : 29,
++            customData: {
++              'role': 'pickup_candidate',
++              'id': marker.id,
++            },
++          ),
++        )
++        .toList(growable: false);
++    await manager.createMulti(options);
++  }
++
+   Future<void> _syncEndpoints() async {
+     final originManager = _endpointManager;
+     final destinationManager = _destinationManager;
+diff --git a/apps/client_app/lib/widgets/trip_planner_sheet.dart b/apps/client_app/lib/widgets/trip_planner_sheet.dart
+index 66a757c..e0e0868 100644
+--- a/apps/client_app/lib/widgets/trip_planner_sheet.dart
++++ b/apps/client_app/lib/widgets/trip_planner_sheet.dart
+@@ -45,6 +45,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> {
+   List<LocationSuggestion> _suggestions = const [];
+   bool _loading = false;
+   bool _finishing = false;
++  bool _locatingCurrent = false;
+   bool _pickupActive = false;
+   bool _hasSearched = false;
+   bool _updatingControllers = false;
+@@ -197,6 +198,59 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> {
+     }
+   }
+ 
++  Future<void> _useCurrentLocation({bool? asPickup}) async {
++    if (_locatingCurrent) return;
++    final useAsPickup = asPickup ?? _pickupActive;
++    FocusScope.of(context).unfocus();
++    setState(() => _locatingCurrent = true);
++    try {
++      final point = await _service.currentPosition(
++        addressLabel: useAsPickup
++            ? 'Minha localização atual'
++            : 'Destino na localização atual',
++      );
++      if (!mounted) return;
++      _cancelPendingSearch();
++      _updatingControllers = true;
++      if (useAsPickup) {
++        _searchAnchor = point;
++        _localPickupController.text = point.address;
++        widget.pickupController.text = point.address;
++        widget.onPickupSelected(point);
++        _pickupActive = false;
++      } else {
++        _localDestinationController.text = point.address;
++        widget.destinationController.text = point.address;
++        widget.onDestinationSelected(point);
++      }
++      _updatingControllers = false;
++      _suggestions = const [];
++      _hasSearched = false;
++      if (useAsPickup) {
++        _destinationFocus.requestFocus();
++      } else if (_localPickupController.text.trim().isEmpty) {
++        _pickupActive = true;
++        _pickupFocus.requestFocus();
++      }
++    } on LocationAccessException catch (exception) {
++      if (!mounted) return;
++      ScaffoldMessenger.of(context)
++        ..hideCurrentSnackBar()
++        ..showSnackBar(SnackBar(content: Text(exception.message)));
++    } catch (_) {
++      if (!mounted) return;
++      ScaffoldMessenger.of(context)
++        ..hideCurrentSnackBar()
++        ..showSnackBar(
++          const SnackBar(
++            content: Text('Não foi possível obter sua localização agora.'),
++          ),
++        );
++    } finally {
++      if (mounted) setState(() => _locatingCurrent = false);
++    }
++  }
++
+   Future<void> _finish() async {
+     if (_finishing || !_canContinue) return;
+     FocusScope.of(context).unfocus();
+@@ -282,6 +336,64 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> {
+                     _localDestinationController.clear();
+                     _destinationFocus.requestFocus();
+                   },
++                  onUseCurrentPickupLocation: () =>
++                      _useCurrentLocation(asPickup: true),
++                  onUseCurrentDestinationLocation: () =>
++                      _useCurrentLocation(asPickup: false),
++                  locatingCurrent: _locatingCurrent,
++                ),
++              ),
++              const SizedBox(height: 8),
++              Padding(
++                padding: const EdgeInsets.symmetric(horizontal: 24),
++                child: InkWell(
++                  borderRadius: BorderRadius.circular(16),
++                  onTap: _locatingCurrent ? null : () => _useCurrentLocation(),
++                  child: Container(
++                    padding: const EdgeInsets.symmetric(
++                      horizontal: 12,
++                      vertical: 11,
++                    ),
++                    decoration: BoxDecoration(
++                      color: isDark
++                          ? const Color(0xFF1F1F1F)
++                          : const Color(0xFFF5F6F8),
++                      borderRadius: BorderRadius.circular(16),
++                    ),
++                    child: Row(
++                      children: [
++                        if (_locatingCurrent)
++                          const SizedBox.square(
++                            dimension: 19,
++                            child: CircularProgressIndicator(strokeWidth: 2),
++                          )
++                        else
++                          Icon(
++                            Icons.my_location_rounded,
++                            color: AppTheme.textColor(context),
++                            size: 19,
++                          ),
++                        const SizedBox(width: 12),
++                        Expanded(
++                          child: Text(
++                            _locatingCurrent
++                                ? 'Obtendo sua localização...'
++                                : _pickupActive
++                                    ? 'Usar minha localização como partida'
++                                    : 'Usar minha localização como destino',
++                            style: TextStyle(
++                              color: AppTheme.textColor(context),
++                              fontWeight: FontWeight.w400,
++                            ),
++                          ),
++                        ),
++                        Icon(
++                          Icons.chevron_right_rounded,
++                          color: AppTheme.mutedColor(context),
++                        ),
++                      ],
++                    ),
++                  ),
+                 ),
+               ),
+               const SizedBox(height: 8),
+@@ -524,6 +636,9 @@ class _RouteInputBox extends StatelessWidget {
+   final bool pickupActive;
+   final VoidCallback onClearPickup;
+   final VoidCallback onClearDestination;
++  final VoidCallback onUseCurrentPickupLocation;
++  final VoidCallback onUseCurrentDestinationLocation;
++  final bool locatingCurrent;
+ 
+   const _RouteInputBox({
+     required this.pickupController,
+@@ -533,6 +648,9 @@ class _RouteInputBox extends StatelessWidget {
+     required this.pickupActive,
+     required this.onClearPickup,
+     required this.onClearDestination,
++    required this.onUseCurrentPickupLocation,
++    required this.onUseCurrentDestinationLocation,
++    required this.locatingCurrent,
+   });
+ 
+   @override
+@@ -561,9 +679,25 @@ class _RouteInputBox extends StatelessWidget {
+           Expanded(
+             child: Column(
+               children: [
+-                _PlannerTextField(controller: pickupController, focusNode: pickupFocus, hint: 'Local de partida', onClear: onClearPickup),
++                _PlannerTextField(
++                  controller: pickupController,
++                  focusNode: pickupFocus,
++                  hint: 'Local de partida',
++                  onClear: onClearPickup,
++                  quickActionIcon: Icons.my_location_rounded,
++                  quickActionLoading: locatingCurrent,
++                  onQuickAction: onUseCurrentPickupLocation,
++                ),
+                 Divider(height: 1, color: AppTheme.borderColor(context)),
+-                _PlannerTextField(controller: destinationController, focusNode: destinationFocus, hint: 'Para onde?', onClear: onClearDestination),
++                _PlannerTextField(
++                  controller: destinationController,
++                  focusNode: destinationFocus,
++                  hint: 'Para onde?',
++                  onClear: onClearDestination,
++                  quickActionIcon: Icons.my_location_rounded,
++                  quickActionLoading: locatingCurrent,
++                  onQuickAction: onUseCurrentDestinationLocation,
++                ),
+               ],
+             ),
+           ),
+@@ -578,7 +712,18 @@ class _PlannerTextField extends StatelessWidget {
+   final FocusNode focusNode;
+   final String hint;
+   final VoidCallback onClear;
+-  const _PlannerTextField({required this.controller, required this.focusNode, required this.hint, required this.onClear});
++  final IconData? quickActionIcon;
++  final VoidCallback? onQuickAction;
++  final bool quickActionLoading;
++  const _PlannerTextField({
++    required this.controller,
++    required this.focusNode,
++    required this.hint,
++    required this.onClear,
++    this.quickActionIcon,
++    this.onQuickAction,
++    this.quickActionLoading = false,
++  });
+ 
+   @override
+   Widget build(BuildContext context) {
+@@ -599,12 +744,35 @@ class _PlannerTextField extends StatelessWidget {
+             focusedBorder: InputBorder.none,
+             filled: false,
+             contentPadding: const EdgeInsets.only(top: 14, right: 4),
+-            suffixIcon: value.text.trim().isEmpty
+-                ? null
+-                : IconButton(
++            suffixIcon: Row(
++              mainAxisSize: MainAxisSize.min,
++              children: [
++                if (quickActionIcon != null)
++                  IconButton(
++                    tooltip: 'Usar localização atual',
++                    onPressed: quickActionLoading ? null : onQuickAction,
++                    icon: quickActionLoading
++                        ? const SizedBox.square(
++                            dimension: 18,
++                            child: CircularProgressIndicator(strokeWidth: 2),
++                          )
++                        : Icon(
++                            quickActionIcon,
++                            color: AppTheme.textColor(context),
++                            size: 20,
++                          ),
++                  ),
++                if (value.text.trim().isNotEmpty)
++                  IconButton(
+                     onPressed: onClear,
+-                    icon: Icon(Icons.cancel_rounded, color: AppTheme.mutedColor(context), size: 20),
++                    icon: Icon(
++                      Icons.cancel_rounded,
++                      color: AppTheme.mutedColor(context),
++                      size: 20,
++                    ),
+                   ),
++              ],
++            ),
+           ),
+         ),
+       ),
+diff --git a/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_flutter_analyze.log b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_flutter_analyze.log
+new file mode 100644
+index 0000000..e912ea3
+--- /dev/null
++++ b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_flutter_analyze.log
+@@ -0,0 +1,3 @@
++$ flutter analyze
++bash: line 6: flutter: command not found
++EXIT_CODE=127
+diff --git a/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_gradle_compile_debug_kotlin.log b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_gradle_compile_debug_kotlin.log
+new file mode 100644
+index 0000000..6c7cae2
+--- /dev/null
++++ b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_gradle_compile_debug_kotlin.log
+@@ -0,0 +1,30 @@
++$ bash ./gradlew :app:compileDebugKotlin --stacktrace
++Downloading https://services.gradle.org/distributions/gradle-8.13-bin.zip
++
++Exception in thread "main" java.net.UnknownHostException: services.gradle.org
++	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:567)
++	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
++	at java.base/java.net.Socket.connect(Socket.java:751)
++	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
++	at java.base/sun.security.ssl.BaseSSLSocketImpl.connect(BaseSSLSocketImpl.java:181)
++	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:183)
++	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:531)
++	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:636)
++	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:264)
++	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:377)
++	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1257)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1143)
++	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1705)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1629)
++	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:223)
++	at org.gradle.wrapper.Download.downloadInternal(Download.java:58)
++	at org.gradle.wrapper.Download.download(Download.java:44)
++	at org.gradle.wrapper.Install$1.call(Install.java:61)
++	at org.gradle.wrapper.Install$1.call(Install.java:48)
++	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:65)
++	at org.gradle.wrapper.Install.createDist(Install.java:48)
++	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:128)
++	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)
++EXIT_CODE=1
+diff --git a/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_patch_apply.log b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_patch_apply.log
+new file mode 100644
+index 0000000..ea69abd
+--- /dev/null
++++ b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_patch_apply.log
+@@ -0,0 +1,4 @@
++PATCH_APPLY_OK
++Base: RiderX Hotfix 10.40.34
++Arquivos comparados: 27
++Resultado: todos os arquivos aplicados pelo patch possuem SHA-256 idêntico ao projeto final antes da inclusão do próprio patch.
+diff --git a/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_regression_verifiers.log b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_regression_verifiers.log
+new file mode 100644
+index 0000000..aebc9c6
+--- /dev/null
++++ b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_regression_verifiers.log
+@@ -0,0 +1,61 @@
++===== HOTFIX 10.40.31 =====
++Hotfix 10.40.31 validado: 52 verificações estruturais aprovadas.
++
++===== HOTFIX 10.40.32 =====
++Hotfix 10.40.32 validado: 39 verificações estruturais aprovadas.
++
++===== HOTFIX 10.40.33 =====
++Hotfix 10.40.33 validado: 45 verificações estruturais aprovadas.
++
++===== HOTFIX 10.40.34 =====
++[OK] 01 - novo método nativo updateDriverLocation
++[OK] 02 - configuração usa método separado
++[OK] 03 - compatibilidade temporária com update antigo
++[OK] 04 - não existe duração fixa de 260 ms no mapa do cliente
++[OK] 05 - duração do puck vem da decisão adaptativa
++[OK] 06 - bearing usa duração adaptativa
++[OK] 07 - precisão real é lida do payload
++[OK] 08 - precisão não é mais fixada em 5 m
++[OK] 09 - Location usa precisão resolvida
++[OK] 10 - keypoints da rota são entregues ao provider
++[OK] 11 - última localização é usada primeiro ao recentralizar
++[OK] 12 - mapa continua com puck nativo
++[OK] 13 - mapa continua em TOP sem recentralização automática
++[OK] 14 - FPS máximo continua em 60
++[OK] 15 - rota continua abaixo do puck
++[OK] 16 - planejador nativo existe
++[OK] 17 - intervalo real usa timestamp e chegada
++[OK] 18 - 800/1000 ms usam fator próximo de 86%
++[OK] 19 - intervalos maiores usam fator limitado
++[OK] 20 - gap longo começa após 3 segundos
++[OK] 21 - gap longo tem correção controlada
++[OK] 22 - não há previsão de alvo futuro
++[OK] 23 - movimento é projetado na rota
++[OK] 24 - keypoints são densificados
++[OK] 25 - quantidade de keypoints é limitada
++[OK] 26 - ruído parado é ignorado
++[OK] 27 - pequenos recuos são ignorados
++[OK] 28 - saltos impossíveis são rejeitados
++[OK] 29 - bearing combina geometria e valor reportado
++[OK] 30 - bearing responde rápido em curvas
++[OK] 31 - rota pode ser substituída em reroute
++[OK] 32 - Flutter envia localização em chamada leve
++[OK] 33 - Flutter envia configuração separadamente
++[OK] 34 - widget possui payload de localização separado
++[OK] 35 - widget possui assinatura de configuração separada
++[OK] 36 - widget escuta ValueListenable sem frames no MethodChannel
++[OK] 37 - payload inclui precisão real
++[OK] 38 - payload inclui timestamp da origem
++[OK] 39 - rota usa seis casas na assinatura
++[OK] 40 - controller expõe alvo por ValueNotifier
++[OK] 41 - uma atualização Realtime gera um alvo imutável
++[OK] 42 - controller propaga precisão
++[OK] 43 - rebuild depende de métricas/estado
++[OK] 44 - distância visual usa bucket de 100 m
++[OK] 45 - rota nativa estável é exposta
++[OK] 46 - notifier é descartado
++[OK] 47 - Home entrega rota estável ao mapa nativo
++[OK] 48 - Home entrega notifier direto ao mapa
++[OK] 49 - app motorista não foi alterado
++
++Resultado: 49/49 verificações aprovadas.
+diff --git a/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_typescript_transpile.log b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_typescript_transpile.log
+new file mode 100644
+index 0000000..cb9a889
+--- /dev/null
++++ b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_typescript_transpile.log
+@@ -0,0 +1,5 @@
++[OK] supabase/functions/update_ride_route/index.ts
++[OK] supabase/functions/create_payment_checkout/index.ts
++[OK] supabase/functions/stripe_payment_webhook/index.ts
++[OK] supabase/functions/route_directions/index.ts
++[OK] supabase/functions/_shared/stripe_connect.ts
+diff --git a/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_verifier.log b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_verifier.log
+new file mode 100644
+index 0000000..b3a72b6
+--- /dev/null
++++ b/artifacts/validation/hotfix_10_40_35/hotfix_10_40_35_verifier.log
+@@ -0,0 +1,68 @@
++[OK] 01 - ícone de localização existe nos dois campos
++[OK] 02 - partida e destino usam callbacks distintos
++[OK] 03 - opção rápida acompanha o campo ativo
++[OK] 04 - localização atual mantém serviço e precisão existentes
++[OK] 05 - modelo dos pontos sugeridos existe
++[OK] 06 - cliente chama action pickup_candidates
++[OK] 07 - cliente limita apresentação a três pontos
++[OK] 08 - backend possui gerador de pontos de embarque
++[OK] 09 - pontos são encaixados em rota viária
++[OK] 10 - Mapbox solicita aproximação pelo meio-fio
++[OK] 11 - pontos distantes demais são rejeitados
++[OK] 12 - duplicatas próximas são removidas
++[OK] 13 - candidatos complementares seguem a geometria da rua
++[OK] 14 - mapa possui marcador específico de embarque
++[OK] 15 - Mapbox renderiza candidatos sem recriar o mapa
++[OK] 16 - seleção no mapa escolhe apenas candidato próximo
++[OK] 17 - modalidade leva à seleção do ponto antes do request
++[OK] 18 - corrida só é criada após confirmar candidato
++[OK] 19 - tela de alteração de rota existe
++[OK] 20 - partida é bloqueada após embarque na interface
++[OK] 21 - destino permanece editável durante a viagem
++[OK] 22 - editor possui busca e localização atual
++[OK] 23 - editor exibe preço antigo, novo e diferença
++[OK] 24 - cobrança complementar possui página própria
++[OK] 25 - rota só aplica depois da confirmação financeira
++[OK] 26 - cancelamento mantém rota atual
++[OK] 27 - nenhuma referência inválida _allowPop no editor principal
++[OK] 28 - serviço expõe updateRideRoute
++[OK] 29 - serviço expõe cancelamento do ajuste
++[OK] 30 - checkout aceita route_change_id
++[OK] 31 - migration cria ride_route_changes
++[OK] 32 - migration habilita RLS
++[OK] 33 - cliente não escreve ajuste diretamente
++[OK] 34 - existe apenas um ajuste pendente por corrida
++[OK] 35 - revisão da rota existe em request e ride
++[OK] 36 - pagamento distingue route_adjustment
++[OK] 37 - RPC exige cobrança aprovada para aumento
++[OK] 38 - RPC bloqueia alteração da origem após embarque
++[OK] 39 - RPC atualiza geometria geográfica da origem e destino
++[OK] 40 - finish é bloqueado enquanto ajuste está pendente
++[OK] 41 - matching é refeito quando ainda searching
++[OK] 42 - valor final soma tarifa e ajustes
++[OK] 43 - Edge recalcula rota com Mapbox
++[OK] 44 - Edge recalcula tarifa autoritativa
++[OK] 45 - aumento online vira cobrança complementar
++[OK] 46 - redução online vira estorno parcial
++[OK] 47 - estorno possui idempotência Stripe
++[OK] 48 - retomada evita saga financeira abandonada
++[OK] 49 - ações concorrentes reutilizam ajuste existente
++[OK] 50 - motorista é notificado após aplicação
++[OK] 51 - origem é rejeitada em in_progress no servidor
++[OK] 52 - checkout carrega route change com RLS do cliente
++[OK] 53 - transação usa payment_purpose route_adjustment
++[OK] 54 - checkout aplica RPC apenas quando aprovado
++[OK] 55 - webhook também aplica ajuste idempotentemente
++[OK] 56 - repasse considera tarifa e ajustes líquidos
++[OK] 57 - modelos carregam route_revision
++[OK] 58 - modelos carregam last_route_change_at
++[OK] 59 - Realtime força nova rota ao mudar revisão
++[OK] 60 - rota nativa anterior ao ajuste é ignorada
++[OK] 61 - delimitadores balanceados: apps/client_app/lib/widgets/trip_planner_sheet.dart
++[OK] 62 - delimitadores balanceados: apps/client_app/lib/views/home/client_home_page.dart
++[OK] 63 - delimitadores balanceados: apps/client_app/lib/views/home/ride_route_change_page.dart
++[OK] 64 - delimitadores balanceados: apps/client_app/lib/services/location_service.dart
++[OK] 65 - delimitadores balanceados: apps/client_app/lib/services/ride_service.dart
++[OK] 66 - app motorista não foi alterado
++
++Resultado: 66/66 verificações aprovadas.
+diff --git a/docs/HOTFIX_10_40_35_CLIENT_PICKUP_ROUTE_EDITING.md b/docs/HOTFIX_10_40_35_CLIENT_PICKUP_ROUTE_EDITING.md
+new file mode 100644
+index 0000000..29e8c02
+--- /dev/null
++++ b/docs/HOTFIX_10_40_35_CLIENT_PICKUP_ROUTE_EDITING.md
+@@ -0,0 +1,239 @@
++# RiderX Hotfix 10.40.35 — Embarque assistido e alteração segura de rota
++
++## Objetivo
++
++Este hotfix adiciona ao `client_app` três recursos conectados ao mesmo fluxo de rota e tarifa:
++
++1. atalho de localização atual nos campos de origem e destino;
++2. escolha de um entre três pontos viários próximos para embarque, antes da solicitação da corrida;
++3. alteração da origem antes do embarque e alteração do destino durante a corrida, com recálculo autoritativo, cobrança complementar ou estorno parcial quando o pagamento é online.
++
++## Diagnóstico
++
++O planejador de viagem permitia pesquisa e seleção pelo mapa, mas não havia uma ação rápida por campo para usar a localização atual. A origem escolhida também era enviada diretamente à solicitação, mesmo quando o ponto GPS ficava dentro de um imóvel, estacionamento ou lado inadequado da via.
++
++Depois da aceitação, origem e destino eram tratados como dados imutáveis. Alterá-los apenas no Flutter criaria divergência entre:
++
++- polyline do cliente;
++- navegação do motorista;
++- distância, duração e tarifa;
++- pagamento aprovado;
++- valor de repasse do motorista;
++- estado salvo em `ride_requests` e `rides`.
++
++Por isso, a alteração foi implementada como uma operação transacional no Supabase, e não como simples edição local.
++
++## 1. Localização atual rápida
++
++Os campos de origem e destino agora possuem um ícone próprio de localização. Há também uma ação rápida abaixo dos campos para aplicar a posição atual ao campo ativo.
++
++Cada botão informa explicitamente qual campo será alterado. Assim, tocar no ícone do destino não depende do foco anterior e não substitui a origem por engano.
++
++O fluxo reaproveita o serviço e as permissões de localização já existentes no aplicativo.
++
++## 2. Três pontos sugeridos para embarque
++
++Após selecionar a modalidade, mas antes do pagamento ou da criação da corrida, o cliente entra na confirmação do ponto de embarque.
++
++A Edge Function `route_directions`, na ação `pickup_candidates`:
++
++1. gera sementes próximas à coordenada escolhida;
++2. encaixa cada semente em uma rota viária real usando Mapbox Directions;
++3. solicita aproximação pelo meio-fio quando disponível;
++4. remove pontos duplicados;
++5. rejeita locais com caminhada superior a aproximadamente 140 metros;
++6. completa até três alternativas usando a geometria real da rua;
++7. faz geocodificação reversa para exibir um endereço útil.
++
++No mapa, os pontos aparecem numerados. O cliente pode tocar no marcador, tocar próximo dele no mapa ou selecionar a opção no painel inferior. A rota e a estimativa são recalculadas para o ponto escolhido. A corrida só é criada após a confirmação.
++
++Se o serviço externo não retornar alternativas suficientes, o ponto original é preservado como fallback seguro; não são inventadas coordenadas arbitrárias fora da rua.
++
++## 3. Alteração de origem e destino
++
++### Origem
++
++A origem pode ser alterada somente antes do embarque. A regra existe em três camadas:
++
++- interface Flutter;
++- Edge Function `update_ride_route`;
++- RPC transacional `apply_ride_route_change_rpc`.
++
++Uma tentativa de alteração quando a corrida já está `in_progress` é rejeitada no servidor, mesmo que um cliente antigo tente chamar a função diretamente.
++
++### Destino
++
++O destino pode ser alterado enquanto a corrida estiver ativa. A rota, distância, duração, preço, snapshot tarifário, revisão e versões de estado são atualizados em conjunto.
++
++Após a aplicação:
++
++- o cliente descarta a polyline antiga;
++- uma rota nativa do motorista anterior à revisão é temporariamente ignorada;
++- o motorista recebe notificação para recalcular a navegação;
++- Realtime propaga a nova revisão para os participantes.
++
++## 4. Recálculo e ajuste financeiro
++
++A tarifa não é calculada pelo dispositivo. A Edge Function obtém uma rota Mapbox autoritativa e chama a RPC de cálculo de opções/tarifas do projeto.
++
++### Pagamento físico
++
++A alteração é aplicada imediatamente, e o valor final da corrida passa a refletir a nova rota.
++
++### Pagamento online ainda não concluído
++
++Uma cobrança pendente antiga é invalidada, a rota é atualizada e o checkout seguinte usa o novo total.
++
++### Pagamento online com aumento
++
++É criada uma transação separada com propósito `route_adjustment`. A rota antiga permanece ativa até o pagamento complementar ser aprovado.
++
++Fluxo:
++
++```text
++cliente solicita alteração
++→ servidor recalcula rota e tarifa
++→ cria ajuste aguardando pagamento
++→ cartão/PIX complementar é aprovado
++→ webhook ou sincronização chama a RPC idempotente
++→ nova rota é aplicada
++→ motorista é notificado
++```
++
++Cancelar a tela mantém a rota atual. Se o pagamento já tiver sido aprovado quando o cancelamento chegar, o servidor conclui a aplicação em vez de cobrar e abandonar o ajuste.
++
++### Pagamento online com redução
++
++O servidor realiza estorno parcial na Stripe e só depois aplica a rota mais barata. O estorno usa chave de idempotência e consulta estornos anteriores para não devolver o mesmo valor duas vezes em uma repetição de rede.
++
++### Concorrência e consistência
++
++- só pode existir um ajuste ativo por corrida;
++- chamadas repetidas retomam o mesmo ajuste;
++- a RPC de aplicação é idempotente;
++- a finalização da corrida é bloqueada enquanto cobrança, estorno ou aplicação estiverem pendentes;
++- o valor pago líquido considera tarifa principal e ajustes;
++- o repasse Stripe considera transações `ride_fare` e `route_adjustment` aprovadas ou parcialmente estornadas.
++
++## Arquivos de produto alterados
++
++### Client app
++
++- `apps/client_app/lib/controllers/ride_controller.dart`
++- `apps/client_app/lib/models/pickup_candidate_model.dart`
++- `apps/client_app/lib/models/ride_model.dart`
++- `apps/client_app/lib/models/ride_request_model.dart`
++- `apps/client_app/lib/services/location_service.dart`
++- `apps/client_app/lib/services/ride_service.dart`
++- `apps/client_app/lib/views/home/client_home_page.dart`
++- `apps/client_app/lib/views/home/ride_route_change_page.dart`
++- `apps/client_app/lib/widgets/app_map_view.dart`
++- `apps/client_app/lib/widgets/map_models.dart`
++- `apps/client_app/lib/widgets/mapbox_app_map_view.dart`
++- `apps/client_app/lib/widgets/trip_planner_sheet.dart`
++
++### Supabase
++
++- `supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql`
++- `supabase/functions/update_ride_route/index.ts`
++- `supabase/functions/route_directions/index.ts`
++- `supabase/functions/create_payment_checkout/index.ts`
++- `supabase/functions/stripe_payment_webhook/index.ts`
++- `supabase/functions/_shared/stripe_connect.ts`
++
++## Escopo preservado
++
++Não foram alterados:
++
++- `apps/driver_app`;
++- autenticação;
++- modalidades e configuração tarifária existentes;
++- fluxo de aceite, início ou cancelamento da corrida, exceto a proteção contra finalizar durante ajuste financeiro;
++- Mapbox Navigation do motorista;
++- Hotfix 10.40.34 de fluidez do cliente.
++
++## Resultado das validações neste ambiente
++
++- verificação estrutural do Hotfix 10.40.35: **66/66 aprovada**;
++- regressão 10.40.31: **52 verificações aprovadas**;
++- regressão 10.40.32: **39 verificações aprovadas**;
++- regressão 10.40.33: **45 verificações aprovadas**;
++- regressão 10.40.34: **49/49 aprovada**;
++- transpilação TypeScript das cinco funções/arquivos alterados: **aprovada**;
++- `git diff --check`: **aprovado**;
++- patch aplicado sobre uma cópia limpa do Hotfix 10.40.34: **27 arquivos com conteúdo idêntico**;
++- `flutter analyze`: não executado, pois `flutter` não está instalado neste ambiente (`EXIT_CODE=127`);
++- `:app:compileDebugKotlin`: não concluído, pois o Gradle Wrapper tentou baixar o Gradle 8.13 e o ambiente não resolveu `services.gradle.org` (`EXIT_CODE=1`).
++
++Os logs completos estão em `artifacts/validation/hotfix_10_40_35/`.
++
++## Deploy
++
++A ordem é obrigatória:
++
++```powershell
++npx supabase db push
++
++npx supabase functions deploy route_directions
++npx supabase functions deploy update_ride_route
++npx supabase functions deploy create_payment_checkout
++npx supabase functions deploy stripe_payment_webhook
++```
++
++A função compartilhada `stripe_connect.ts` é incluída automaticamente no bundle das funções que a importam. Caso exista uma Edge Function separada de finalização/repasse no ambiente implantado que importe esse arquivo, publique-a também conforme o fluxo de deploy do projeto.
++
++Depois recompile o cliente:
++
++```powershell
++cd apps\client_app
++flutter clean
++flutter pub get
++flutter analyze
++flutter run
++```
++
++Não é necessário recompilar o `driver_app` para aplicar a interface, mas o motorista deve estar numa versão que receba atualização de rota/notificação e faça reroute.
++
++## Matriz de teste manual
++
++### Localização rápida
++
++1. Abra o planejador e toque no ícone da origem.
++2. Confirme que apenas a origem recebe a localização atual.
++3. Toque no ícone do destino sem focar o campo antes.
++4. Confirme que apenas o destino é alterado.
++5. Negue a permissão e valide a mensagem de erro existente.
++
++### Pontos de embarque
++
++1. Selecione origem, destino e modalidade.
++2. Confirme que aparecem até três pontos numerados na rua.
++3. Toque em cada marcador e valide a atualização de rota/preço.
++4. Toque longe dos marcadores e confirme que nenhum ponto arbitrário é aceito.
++5. Cancele a seleção e confirme a restauração da origem anterior.
++6. Confirme um ponto e valide que a corrida utiliza exatamente essa coordenada.
++
++### Alteração antes do embarque
++
++1. Aceite uma corrida e mantenha o estado `driver_arriving`.
++2. Altere a origem e confira nova distância, duração e preço.
++3. Valide a nova rota no cliente e o reroute no motorista.
++4. Inicie a corrida e tente alterar a origem; a ação deve desaparecer e o servidor deve rejeitar chamadas antigas.
++
++### Alteração do destino
++
++1. Altere para um destino mais distante com pagamento físico.
++2. Confirme aplicação imediata e valor final atualizado.
++3. Repita com cartão online e valide cobrança complementar antes da troca da rota.
++4. Repita com PIX e valide aprovação assíncrona.
++5. Escolha um destino mais próximo e valide estorno parcial antes da aplicação.
++6. Mate o app durante pagamento/estorno e reabra; a operação deve retomar o mesmo ajuste.
++7. Envie a mesma ação duas vezes e confirme que não há cobrança ou estorno duplicado.
++8. Tente finalizar a corrida durante um ajuste pendente; o servidor deve bloquear até a resolução.
++9. Force reroute após a alteração e valide que o cliente não reaproveita a polyline antiga.
++
++### Background e Realtime
++
++1. Deixe o cliente em background durante a aprovação do ajuste.
++2. Retorne e confirme nova revisão, preço e rota.
++3. Valide que o motorista recebeu a alteração apenas depois da aplicação financeira.
+diff --git a/scripts/verify_hotfix_10_40_35.py b/scripts/verify_hotfix_10_40_35.py
+new file mode 100755
+index 0000000..d2a3526
+--- /dev/null
++++ b/scripts/verify_hotfix_10_40_35.py
+@@ -0,0 +1,191 @@
++#!/usr/bin/env python3
++from __future__ import annotations
++
++from pathlib import Path
++import hashlib
++import re
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++BASELINE = Path('/mnt/data/riderx_104035_baseline')
++checks: list[tuple[str, bool]] = []
++
++
++def read(relative: str) -> str:
++    return (ROOT / relative).read_text(encoding='utf-8')
++
++
++def check(label: str, condition: bool) -> None:
++    checks.append((label, bool(condition)))
++
++
++def balanced(source: str) -> bool:
++    pairs = {')': '(', ']': '[', '}': '{'}
++    stack: list[str] = []
++    quote: str | None = None
++    escaped = False
++    line_comment = False
++    block_comment = False
++    i = 0
++    while i < len(source):
++        ch = source[i]
++        nxt = source[i + 1] if i + 1 < len(source) else ''
++        if line_comment:
++            if ch == '\n':
++                line_comment = False
++            i += 1
++            continue
++        if block_comment:
++            if ch == '*' and nxt == '/':
++                block_comment = False
++                i += 2
++            else:
++                i += 1
++            continue
++        if quote:
++            if escaped:
++                escaped = False
++            elif ch == '\\':
++                escaped = True
++            elif ch == quote:
++                quote = None
++            i += 1
++            continue
++        if ch == '/' and nxt == '/':
++            line_comment = True
++            i += 2
++            continue
++        if ch == '/' and nxt == '*':
++            block_comment = True
++            i += 2
++            continue
++        if ch in ('\'', '"'):
++            quote = ch
++            i += 1
++            continue
++        if ch in '([{':
++            stack.append(ch)
++        elif ch in ')]}':
++            if not stack or stack.pop() != pairs[ch]:
++                return False
++        i += 1
++    return not stack and quote is None and not block_comment
++
++trip = read('apps/client_app/lib/widgets/trip_planner_sheet.dart')
++home = read('apps/client_app/lib/views/home/client_home_page.dart')
++location = read('apps/client_app/lib/services/location_service.dart')
++ride_service = read('apps/client_app/lib/services/ride_service.dart')
++change_page = read('apps/client_app/lib/views/home/ride_route_change_page.dart')
++map_view = read('apps/client_app/lib/widgets/mapbox_app_map_view.dart')
++map_models = read('apps/client_app/lib/widgets/map_models.dart')
++controller = read('apps/client_app/lib/controllers/ride_controller.dart')
++request_model = read('apps/client_app/lib/models/ride_request_model.dart')
++ride_model = read('apps/client_app/lib/models/ride_model.dart')
++route_fn = read('supabase/functions/route_directions/index.ts')
++update_fn = read('supabase/functions/update_ride_route/index.ts')
++checkout = read('supabase/functions/create_payment_checkout/index.ts')
++webhook = read('supabase/functions/stripe_payment_webhook/index.ts')
++connect = read('supabase/functions/_shared/stripe_connect.ts')
++migration = read('supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql')
++
++check('ícone de localização existe nos dois campos', trip.count('quickActionIcon: Icons.my_location_rounded') == 2)
++check('partida e destino usam callbacks distintos', 'onUseCurrentPickupLocation' in trip and 'onUseCurrentDestinationLocation' in trip)
++check('opção rápida acompanha o campo ativo', "'Usar minha localização como partida'" in trip and "'Usar minha localização como destino'" in trip)
++check('localização atual mantém serviço e precisão existentes', 'LocationAccuracy.bestForNavigation' in location)
++
++check('modelo dos pontos sugeridos existe', (ROOT / 'apps/client_app/lib/models/pickup_candidate_model.dart').exists())
++check('cliente chama action pickup_candidates', "'action': 'pickup_candidates'" in location)
++check('cliente limita apresentação a três pontos', '.take(3)' in location)
++check('backend possui gerador de pontos de embarque', 'buildPickupCandidates' in route_fn)
++check('pontos são encaixados em rota viária', 'snapPickupSeed' in route_fn and 'driving-traffic' in route_fn)
++check('Mapbox solicita aproximação pelo meio-fio', "url.searchParams.set('approaches', 'curb;unrestricted')" in route_fn)
++check('pontos distantes demais são rejeitados', 'haversineMeters(origin, item.point) > 140' in route_fn)
++check('duplicatas próximas são removidas', '< 13' in route_fn)
++check('candidatos complementares seguem a geometria da rua', 'pointAlongLine(reference.geometry' in route_fn)
++check('mapa possui marcador específico de embarque', 'class MapPickupMarker' in map_models)
++check('Mapbox renderiza candidatos sem recriar o mapa', '_syncPickupCandidates()' in map_view and 'CircleAnnotationManager' in map_view)
++check('seleção no mapa escolhe apenas candidato próximo', 'nearestMeters <= 65' in home)
++check('modalidade leva à seleção do ponto antes do request', 'onConfirm: _preparePickupSelection' in home)
++check('corrida só é criada após confirmar candidato', 'Future<void> _confirmPickupSelection()' in home and 'await _requestRide();' in home)
++
++check('tela de alteração de rota existe', (ROOT / 'apps/client_app/lib/views/home/ride_route_change_page.dart').exists())
++check('partida é bloqueada após embarque na interface', "status != 'in_progress'" in home and 'boardingConfirmedAt == null' in home)
++check('destino permanece editável durante a viagem', "'in_progress'," in home and "changeType: 'destination'" in home)
++check('editor possui busca e localização atual', 'searchPlaces(' in change_page and '_useCurrentLocation()' in change_page)
++check('editor exibe preço antigo, novo e diferença', "result['old_price']" in change_page and "result['new_price']" in change_page and "result['price_delta']" in change_page)
++check('cobrança complementar possui página própria', 'class RouteAdjustmentPaymentPage' in change_page)
++check('rota só aplica depois da confirmação financeira', 'A nova rota só será enviada ao motorista depois da confirmação.' in change_page)
++check('cancelamento mantém rota atual', "label: 'Manter rota atual'" in change_page)
++check('nenhuma referência inválida _allowPop no editor principal', '_allowPop' not in change_page.split('class RouteAdjustmentPaymentPage')[0])
++
++check('serviço expõe updateRideRoute', 'Future<Map<String, dynamic>> updateRideRoute' in ride_service)
++check('serviço expõe cancelamento do ajuste', 'cancelRideRouteChange' in ride_service)
++check('checkout aceita route_change_id', "'route_change_id': routeChangeId" in ride_service)
++
++check('migration cria ride_route_changes', 'create table if not exists public.ride_route_changes' in migration)
++check('migration habilita RLS', 'alter table public.ride_route_changes enable row level security' in migration)
++check('cliente não escreve ajuste diretamente', 'ride_route_changes_no_direct_insert' in migration and 'with check (false)' in migration)
++check('existe apenas um ajuste pendente por corrida', 'uq_pending_route_change_per_request' in migration)
++check('revisão da rota existe em request e ride', migration.count('add column if not exists route_revision') == 2)
++check('pagamento distingue route_adjustment', "'route_adjustment'" in migration)
++check('RPC exige cobrança aprovada para aumento', "pt.status = 'approved'" in migration and "pt.payment_purpose = 'route_adjustment'" in migration)
++check('RPC bloqueia alteração da origem após embarque', 'A origem não pode ser alterada após o embarque.' in migration)
++check('RPC atualiza geometria geográfica da origem e destino', migration.count('st_makepoint') >= 2)
++check('finish é bloqueado enquanto ajuste está pendente', 'block_ride_finish_during_route_change' in migration and 'before update of status on public.rides' in migration)
++check('matching é refeito quando ainda searching', "if v_request.status = 'searching'" in migration and 'create_nearby_driver_offers' in migration)
++check('valor final soma tarifa e ajustes', "payment_purpose in ('ride_fare','route_adjustment')" in migration)
++
++check('Edge recalcula rota com Mapbox', 'routeEstimate(' in update_fn and 'driving-traffic' in update_fn)
++check('Edge recalcula tarifa autoritativa', "admin.rpc('calculate_ride_options_rpc'" in update_fn)
++check('aumento online vira cobrança complementar', 'additionalCharge' in update_fn and 'requires_payment: true' in update_fn)
++check('redução online vira estorno parcial', 'refundRouteDifference' in update_fn and 'refundAmount' in update_fn)
++check('estorno possui idempotência Stripe', '`route-refund-${routeChangeId}-${transaction.id}-' in update_fn)
++check('retomada evita saga financeira abandonada', 'resumeRouteChange' in update_fn and 'refundsForRouteChange' in update_fn)
++check('ações concorrentes reutilizam ajuste existente', 'pendingResult.data' in update_fn and 'resumeRouteChange(admin, user.id' in update_fn)
++check('motorista é notificado após aplicação', 'notifyDriver' in update_fn and "eventType: 'ride_route_changed'" in update_fn)
++check('origem é rejeitada em in_progress no servidor', "status === 'in_progress'" in update_fn and 'A origem só pode ser alterada antes do embarque.' in update_fn)
++
++check('checkout carrega route change com RLS do cliente', "from('ride_route_changes')" in checkout and ".eq('client_id', userId)" in checkout)
++check('transação usa payment_purpose route_adjustment', "paymentPurpose: routeChangeId ? 'route_adjustment'" in checkout)
++check('checkout aplica RPC apenas quando aprovado', "mapped.transaction === 'approved'" in checkout and "apply_ride_route_change_rpc" in checkout)
++check('webhook também aplica ajuste idempotentemente', "transaction.payment_purpose === 'route_adjustment'" in webhook and 'apply_ride_route_change_rpc' in webhook)
++check('repasse considera tarifa e ajustes líquidos', ".in('payment_purpose', ['ride_fare', 'route_adjustment'])" in connect and 'netPaid' in connect)
++
++check('modelos carregam route_revision', 'routeRevision' in request_model and 'routeRevision' in ride_model)
++check('modelos carregam last_route_change_at', 'lastRouteChangeAt' in request_model and 'lastRouteChangeAt' in ride_model)
++check('Realtime força nova rota ao mudar revisão', 'routeChanged || liveRoutePoints.isEmpty' in controller and 'if (routeChanged) _resetLiveRouteGeometry();' in controller)
++check('rota nativa anterior ao ajuste é ignorada', 'route.updatedAt!.isBefore(lastRouteChangeAt)' in controller)
++
++for path in [
++    'apps/client_app/lib/widgets/trip_planner_sheet.dart',
++    'apps/client_app/lib/views/home/client_home_page.dart',
++    'apps/client_app/lib/views/home/ride_route_change_page.dart',
++    'apps/client_app/lib/services/location_service.dart',
++    'apps/client_app/lib/services/ride_service.dart',
++]:
++    check(f'delimitadores balanceados: {path}', balanced(read(path)))
++
++# Escopo: o app motorista deve permanecer byte a byte igual ao pacote 10.40.34.
++driver_unchanged = BASELINE.exists()
++if driver_unchanged:
++    current = ROOT / 'apps/driver_app'
++    base = BASELINE / 'apps/driver_app'
++    current_files = {p.relative_to(current): p for p in current.rglob('*') if p.is_file()}
++    base_files = {p.relative_to(base): p for p in base.rglob('*') if p.is_file()}
++    driver_unchanged = current_files.keys() == base_files.keys()
++    if driver_unchanged:
++        for rel, path in current_files.items():
++            if hashlib.sha256(path.read_bytes()).digest() != hashlib.sha256(base_files[rel].read_bytes()).digest():
++                driver_unchanged = False
++                break
++check('app motorista não foi alterado', driver_unchanged)
++
++failed = [label for label, ok in checks if not ok]
++for index, (label, ok) in enumerate(checks, 1):
++    print(f'[{"OK" if ok else "FALHA"}] {index:02d} - {label}')
++print(f'\nResultado: {len(checks) - len(failed)}/{len(checks)} verificações aprovadas.')
++if failed:
++    print('Falhas:')
++    for label in failed:
++        print(f'- {label}')
++    sys.exit(1)
+diff --git a/supabase/functions/_shared/stripe_connect.ts b/supabase/functions/_shared/stripe_connect.ts
+index 9f8b165..cdac004 100644
+--- a/supabase/functions/_shared/stripe_connect.ts
++++ b/supabase/functions/_shared/stripe_connect.ts
+@@ -341,12 +341,17 @@ export async function ensureDriverTransfer(admin: any, rideId: string) {
+     .select('*')
+     .or(`ride_id.eq.${ride.id},ride_request_id.eq.${ride.ride_request_id}`)
+     .eq('provider', 'stripe')
+-    .eq('status', 'approved')
+-    .order('created_at', { ascending: false })
+-    .limit(1).maybeSingle();
++    .in('status', ['approved', 'partially_refunded'])
++    .in('payment_purpose', ['ride_fare', 'route_adjustment'])
++    .order('created_at', { ascending: true });
+   if (txResult.error) throw txResult.error;
+-  if (!txResult.data) throw new Error('Pagamento Stripe aprovado não encontrado para a corrida.');
+-  const transaction = txResult.data as JsonMap;
++  const transactions = (txResult.data ?? []) as JsonMap[];
++  if (!transactions.length) throw new Error('Pagamento Stripe aprovado não encontrado para a corrida.');
++  const transaction = transactions[0];
++  const netPaid = transactions.reduce(
++    (sum, item) => sum + Math.max(0, Number(item.amount ?? 0) - Number(item.refunded_amount ?? 0)),
++    0,
++  );
+ 
+   const connectResult = await admin.from('driver_connect_accounts')
+     .select('*').eq('driver_id', ride.driver_id).maybeSingle();
+@@ -416,7 +421,9 @@ export async function ensureDriverTransfer(admin: any, rideId: string) {
+           currency: 'brl',
+           destination: connect.stripe_account_id,
+           transfer_group: transferGroup,
+-          source_transaction: transaction.stripe_charge_id || undefined,
++          source_transaction: transactions.length === 1 && netPaid >= amount
++            ? transaction.stripe_charge_id || undefined
++            : undefined,
+           'metadata[ride_id]': ride.id,
+           'metadata[ride_request_id]': ride.ride_request_id,
+           'metadata[transaction_id]': transaction.id,
+diff --git a/supabase/functions/create_payment_checkout/index.ts b/supabase/functions/create_payment_checkout/index.ts
+index 2cc13cc..fd2168e 100644
+--- a/supabase/functions/create_payment_checkout/index.ts
++++ b/supabase/functions/create_payment_checkout/index.ts
+@@ -1,6 +1,7 @@
+ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+ import { corsHeaders } from '../_shared/cors.ts';
+ import { assertUser, createAdminClient, json } from '../_shared/client.ts';
++import { rideRecipients, sendPushToUsers } from '../_shared/push.ts';
+ import {
+   mapStripePaymentIntentStatus,
+   requireStripeReady,
+@@ -25,16 +26,19 @@ type TargetContext = {
+   timing: string;
+   channel: string;
+   amount: number;
++  routeChange: JsonMap | null;
++  routeChangeId: string;
++  paymentPurpose: 'ride_fare' | 'route_adjustment';
+ };
+ 
+-const VERSION = '10.20';
++const VERSION = '10.40.35';
+ const settledStatuses = ['approved', 'refunded', 'partially_refunded', 'charged_back'];
+ const transactionFields = [
+-  'id','ride_id','ride_request_id','provider','idempotency_key','status',
++  'id','user_id','ride_id','ride_request_id','provider','idempotency_key','status',
+   'checkout_url','expires_at','provider_preference_id','provider_payment_id',
+   'method','amount','payment_timing','payment_channel','created_at','paid_at',
+   'pix_qr_code','pix_qr_code_base64','payment_url','status_detail','raw_response',
+-  'stripe_charge_id','stripe_customer_id','transfer_group',
++  'stripe_charge_id','stripe_customer_id','transfer_group','route_change_id','payment_purpose',
+ ].join(',');
+ 
+ function cleanDocument(value: unknown) {
+@@ -121,11 +125,52 @@ async function createEphemeralKey(customerId: string) {
+   );
+ }
+ 
++
++async function notifyDriverRouteChange(target: TargetContext) {
++  if (!target.routeChangeId) return;
++  const recipients = await rideRecipients(target.rideId || null, target.requestId);
++  if (!recipients.driverUserId) return;
++  await sendPushToUsers(
++    [{ userId: recipients.driverUserId, appType: 'driver' }],
++    {
++      eventType: 'ride_route_changed',
++      kind: 'ride_update',
++      title: target.routeChange?.change_type === 'pickup'
++        ? 'Ponto de embarque alterado'
++        : 'Destino da corrida alterado',
++      body: 'A cobrança foi confirmada e a nova rota já está disponível.',
++      data: {
++        screen: 'active_ride',
++        ride_request_id: target.requestId,
++        ride_id: target.rideId || null,
++        route_change_id: target.routeChangeId,
++      },
++      idempotencyKey: `ride-route-change:${target.routeChangeId}:payment-applied`,
++      channelId: 'ride_updates',
++    },
++  );
++}
++
+ async function loadTarget(supabase: any, userId: string, body: JsonMap): Promise<TargetContext> {
++  const routeChangeId = String(body.route_change_id ?? '').trim();
++  let routeChange: JsonMap | null = null;
+   let rideId = String(body.ride_id ?? '').trim();
+   let requestId = String(body.ride_request_id ?? '').trim();
++  if (routeChangeId) {
++    const changeResult = await supabase.from('ride_route_changes').select('*')
++      .eq('id', routeChangeId).eq('client_id', userId).maybeSingle();
++    if (changeResult.error) throw changeResult.error;
++    routeChange = changeResult.data;
++    if (!routeChange) {
++      throw new Response(JSON.stringify({ error: 'Alteração de rota não encontrada.' }), {
++        status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++      });
++    }
++    requestId = String(routeChange.ride_request_id ?? '');
++    rideId = String(routeChange.ride_id ?? '');
++  }
+   if (!rideId && !requestId) {
+-    throw new Response(JSON.stringify({ error: 'Informe a solicitação ou a corrida.' }), {
++    throw new Response(JSON.stringify({ error: 'Informe a solicitação, a corrida ou o ajuste de rota.' }), {
+       status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+     });
+   }
+@@ -135,6 +180,11 @@ async function loadTarget(supabase: any, userId: string, body: JsonMap): Promise
+     const result = await supabase.from('ride_requests').select('*').eq('id', requestId).maybeSingle();
+     if (result.error) throw result.error;
+     request = result.data;
++    if (rideId) {
++      const rideResult = await supabase.from('rides').select('*').eq('id', rideId).maybeSingle();
++      if (rideResult.error) throw rideResult.error;
++      ride = rideResult.data;
++    }
+   } else {
+     const result = await supabase.from('rides').select('*').eq('id', rideId).maybeSingle();
+     if (result.error) throw result.error;
+@@ -152,10 +202,10 @@ async function loadTarget(supabase: any, userId: string, body: JsonMap): Promise
+       status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+     });
+   }
+-  const target = request ?? ride!;
+-  const method = String(target.payment_method ?? ride?.payment_method ?? '').toLowerCase();
+-  const timing = String(target.payment_timing ?? ride?.payment_timing ?? 'prepaid').toLowerCase();
+-  const channel = String(target.payment_channel ?? ride?.payment_channel ?? 'online').toLowerCase();
++  const target = routeChange ?? request ?? ride!;
++  const method = String(routeChange?.payment_method ?? request?.payment_method ?? ride?.payment_method ?? '').toLowerCase();
++  const timing = String(routeChange?.payment_timing ?? request?.payment_timing ?? ride?.payment_timing ?? 'prepaid').toLowerCase();
++  const channel = String(routeChange?.payment_channel ?? request?.payment_channel ?? ride?.payment_channel ?? 'online').toLowerCase();
+   if (channel !== 'online' || timing !== 'prepaid' || !['pix', 'card'].includes(method)) {
+     throw new Response(JSON.stringify({
+       error: 'O gateway Stripe é usado somente em pagamentos online pré-pagos por Pix ou cartão.',
+@@ -167,26 +217,45 @@ async function loadTarget(supabase: any, userId: string, body: JsonMap): Promise
+       status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+     });
+   }
+-  const amount = Number(request?.estimated_price ?? ride?.final_price ?? 0);
++  if (routeChange && !['awaiting_payment', 'payment_processing', 'applied'].includes(String(routeChange.status))) {
++    throw new Response(JSON.stringify({ error: 'Este ajuste de rota não aceita pagamento.' }), {
++      status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++    });
++  }
++  const amount = Number(routeChange?.additional_charge_amount ?? request?.estimated_price ?? ride?.final_price ?? 0);
+   if (!Number.isFinite(amount) || amount <= 0) {
+-    throw new Response(JSON.stringify({ error: 'A corrida ainda não possui valor válido.' }), {
++    throw new Response(JSON.stringify({ error: 'O pagamento ainda não possui valor válido.' }), {
+       status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+     });
+   }
+   if (!rideId) rideId = String(ride?.id ?? '');
+-  return { target, request: request!, ride, requestId, rideId, method, timing, channel, amount };
++  return {
++    target,
++    request: request!,
++    ride,
++    requestId,
++    rideId,
++    method,
++    timing,
++    channel,
++    amount,
++    routeChange,
++    routeChangeId,
++    paymentPurpose: routeChangeId ? 'route_adjustment' : 'ride_fare',
++  };
+ }
+-
+ async function latestTransaction(admin: any, target: TargetContext) {
+-  const result = await admin.from('payment_transactions')
++  let query = admin.from('payment_transactions')
+     .select(transactionFields)
+     .eq('ride_request_id', target.requestId)
+-    .eq('payment_purpose', 'ride_fare')
+-    .order('created_at', { ascending: false }).limit(1).maybeSingle();
++    .eq('payment_purpose', target.paymentPurpose);
++  query = target.routeChangeId
++    ? query.eq('route_change_id', target.routeChangeId)
++    : query.is('route_change_id', null);
++  const result = await query.order('created_at', { ascending: false }).limit(1).maybeSingle();
+   if (result.error) throw result.error;
+   return result.data as JsonMap | null;
+ }
+-
+ async function createTransaction(admin: any, userId: string, target: TargetContext) {
+   const id = crypto.randomUUID();
+   const transferGroup = `ride_${target.requestId || target.rideId}`;
+@@ -203,9 +272,12 @@ async function createTransaction(admin: any, userId: string, target: TargetConte
+     payment_timing: 'prepaid',
+     payment_channel: 'online',
+     confirmation_source: 'gateway',
+-    payment_purpose: 'ride_fare',
++    payment_purpose: target.paymentPurpose,
++    route_change_id: target.routeChangeId || null,
+     external_reference: id,
+-    idempotency_key: `stripe-ride-payment-${target.requestId}-${id}`,
++    idempotency_key: target.routeChangeId
++      ? `stripe-route-adjustment-${target.routeChangeId}-${id}`
++      : `stripe-ride-payment-${target.requestId}-${id}`,
+     transfer_group: transferGroup,
+     expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+   }).select('*').single();
+@@ -246,6 +318,42 @@ async function applyIntentState(
+   }).eq('id', transaction.id).select(transactionFields).single();
+   if (txResult.error) throw txResult.error;
+ 
++  if (target.routeChangeId) {
++    if (mapped.transaction === 'approved') {
++      const activation = await admin.rpc('apply_ride_route_change_rpc', {
++        p_route_change_id: target.routeChangeId,
++        p_client_id: transaction.user_id,
++        p_transaction_id: transaction.id,
++        p_provider_refund_ids: [],
++      });
++      if (activation.error) throw activation.error;
++      await notifyDriverRouteChange(target);
++      return {
++        transaction: txResult.data,
++        payment_status: 'paid',
++        route_change_status: 'applied',
++        route_change: activation.data?.route_change ?? null,
++        payment_intent_id: intent.id,
++      };
++    }
++    const changeStatus = mapped.ride === 'failed' ? 'awaiting_payment' : 'payment_processing';
++    const routeUpdate = await admin.from('ride_route_changes').update({
++      status: changeStatus,
++      payment_transaction_id: transaction.id,
++      failure_reason: mapped.ride === 'failed'
++        ? (intent.last_payment_error?.message ?? 'A cobrança adicional não foi aprovada.')
++        : null,
++      updated_at: now,
++    }).eq('id', target.routeChangeId);
++    if (routeUpdate.error) throw routeUpdate.error;
++    return {
++      transaction: txResult.data,
++      payment_status: mapped.ride,
++      route_change_status: changeStatus,
++      payment_intent_id: intent.id,
++    };
++  }
++
+   const common = {
+     payment_status: mapped.ride,
+     payment_provider: 'stripe',
+@@ -309,12 +417,16 @@ async function createCardIntent(
+         setup_future_usage: 'off_session',
+         receipt_email: user.email ?? undefined,
+         transfer_group: transaction.transfer_group,
+-        description: `Corrida Rider X · ${String(target.target.pickup_address ?? 'Origem')} → ${String(target.target.destination_address ?? 'Destino')}`.slice(0, 180),
++        description: target.routeChangeId
++          ? `Ajuste de rota Rider X · ${String(target.target.new_destination_address ?? 'Nova rota')}`.slice(0, 180)
++          : `Corrida Rider X · ${String(target.target.pickup_address ?? 'Origem')} → ${String(target.target.destination_address ?? 'Destino')}`.slice(0, 180),
+         'metadata[transaction_id]': transaction.id,
+         'metadata[ride_request_id]': target.requestId,
+         'metadata[ride_id]': target.rideId || undefined,
+         'metadata[user_id]': user.id,
+         'metadata[payment_method]': 'card',
++        'metadata[payment_purpose]': target.paymentPurpose,
++        'metadata[route_change_id]': target.routeChangeId || undefined,
+       }),
+     },
+     `payment-sheet-${transaction.idempotency_key}`,
+@@ -362,12 +474,16 @@ async function createPixIntent(
+         'payment_method_options[pix][expires_after_seconds]': 1800,
+         confirm: true,
+         transfer_group: transaction.transfer_group,
+-        description: `Corrida Rider X · ${String(target.target.pickup_address ?? 'Origem')} → ${String(target.target.destination_address ?? 'Destino')}`.slice(0, 180),
++        description: target.routeChangeId
++          ? `Ajuste de rota Rider X · ${String(target.target.new_destination_address ?? 'Nova rota')}`.slice(0, 180)
++          : `Corrida Rider X · ${String(target.target.pickup_address ?? 'Origem')} → ${String(target.target.destination_address ?? 'Destino')}`.slice(0, 180),
+         'metadata[transaction_id]': transaction.id,
+         'metadata[ride_request_id]': target.requestId,
+         'metadata[ride_id]': target.rideId || undefined,
+         'metadata[user_id]': user.id,
+         'metadata[payment_method]': 'pix',
++        'metadata[payment_purpose]': target.paymentPurpose,
++        'metadata[route_change_id]': target.routeChangeId || undefined,
+       }),
+     },
+     `pix-${transaction.idempotency_key}`,
+@@ -400,11 +516,25 @@ serve(async (req) => {
+ 
+     const target = await loadTarget(supabase, user.id, action === 'change_payment_method' ? { ...body, method: undefined } : body);
+     let transaction = await latestTransaction(admin, target);
+-    const currentStatus = String(target.request.payment_status ?? target.ride?.payment_status ?? 'pending');
+-    if (['paid', 'approved'].includes(currentStatus)) {
++    const currentStatus = target.routeChangeId
++      ? (target.routeChange?.status === 'applied' ? 'paid' : String(transaction?.status ?? 'pending'))
++      : String(target.request.payment_status ?? target.ride?.payment_status ?? 'pending');
++    if (target.routeChange?.status === 'applied' || (!target.routeChangeId && ['paid', 'approved'].includes(currentStatus))) {
+       return json({ data: { already_paid: true, backend_version: VERSION } }, 200, corsHeaders);
+     }
+ 
++    if (target.routeChangeId && transaction && ['failed', 'cancelled'].includes(String(transaction.status))) {
++      transaction = null;
++      await admin.from('ride_route_changes').update({
++        status: 'awaiting_payment',
++        updated_at: new Date().toISOString(),
++      }).eq('id', target.routeChangeId);
++    }
++
++    if (target.routeChangeId && ['abandon_unpaid_prepayment', 'change_payment_method'].includes(action)) {
++      return json({ error: 'Esta operação não é permitida durante um ajuste de rota.' }, 409, corsHeaders);
++    }
++
+     if (action === 'abandon_unpaid_prepayment') {
+       if (target.request.status !== 'awaiting_payment' || target.rideId) {
+         return json({ data: { abandoned: false, already_closed: true, backend_version: VERSION } }, 200, corsHeaders);
+@@ -460,6 +590,8 @@ serve(async (req) => {
+         stripe_available: config.ready,
+         identification_number: profile.document,
+         identification_type: profile.documentType,
++        route_change_id: target.routeChangeId || null,
++        payment_purpose: target.paymentPurpose,
+       } }, 200, corsHeaders);
+     }
+ 
+@@ -474,6 +606,26 @@ serve(async (req) => {
+       return json({ data: { ...synced, backend_version: VERSION } }, 200, corsHeaders);
+     }
+ 
++    if (target.routeChangeId && transaction?.status === 'approved' && target.routeChange?.status !== 'applied') {
++      const activation = await admin.rpc('apply_ride_route_change_rpc', {
++        p_route_change_id: target.routeChangeId,
++        p_client_id: user.id,
++        p_transaction_id: transaction.id,
++        p_provider_refund_ids: [],
++      });
++      if (activation.error) throw activation.error;
++      await notifyDriverRouteChange(target);
++      return json({ data: {
++        already_paid: true,
++        settled: true,
++        payment_status: 'paid',
++        route_change_status: 'applied',
++        route_change: activation.data?.route_change ?? null,
++        transaction,
++        backend_version: VERSION,
++      } }, 200, corsHeaders);
++    }
++
+     if (transaction && settledStatuses.includes(String(transaction.status))) {
+       return json({ data: {
+         already_paid: transaction.status === 'approved',
+diff --git a/supabase/functions/route_directions/index.ts b/supabase/functions/route_directions/index.ts
+index f807ace..f49d6e0 100644
+--- a/supabase/functions/route_directions/index.ts
++++ b/supabase/functions/route_directions/index.ts
+@@ -1,6 +1,6 @@
+ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+ 
+-const backendVersion = 'mapbox-1.2.0';
++const backendVersion = 'mapbox-1.3.0';
+ const corsHeaders = {
+   'Access-Control-Allow-Origin': '*',
+   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+@@ -313,6 +313,164 @@ function segmentSpeedLimitsKph(
+   return result;
+ }
+ 
++function haversineMeters(a: Point, b: Point) {
++  const radius = 6371000;
++  const toRad = (value: number) => value * Math.PI / 180;
++  const dLat = toRad(b.lat - a.lat);
++  const dLng = toRad(b.lng - a.lng);
++  const lat1 = toRad(a.lat);
++  const lat2 = toRad(b.lat);
++  const h = Math.sin(dLat / 2) ** 2 +
++    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
++  return radius * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
++}
++
++function offsetPoint(origin: Point, distanceM: number, bearingDeg: number): Point {
++  const radius = 6371000;
++  const angular = distanceM / radius;
++  const bearing = bearingDeg * Math.PI / 180;
++  const lat1 = origin.lat * Math.PI / 180;
++  const lng1 = origin.lng * Math.PI / 180;
++  const lat2 = Math.asin(
++    Math.sin(lat1) * Math.cos(angular) +
++    Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing),
++  );
++  const lng2 = lng1 + Math.atan2(
++    Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1),
++    Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2),
++  );
++  return { lat: lat2 * 180 / Math.PI, lng: lng2 * 180 / Math.PI };
++}
++
++async function snapPickupSeed(seed: Point, destination: Point) {
++  const coordinates = `${seed.lng},${seed.lat};${destination.lng},${destination.lat}`;
++  const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${coordinates}`);
++  url.searchParams.set('access_token', mapboxToken());
++  url.searchParams.set('alternatives', 'false');
++  url.searchParams.set('continue_straight', 'false');
++  url.searchParams.set('geometries', 'geojson');
++  url.searchParams.set('overview', 'full');
++  url.searchParams.set('steps', 'false');
++  url.searchParams.set('language', 'pt-BR');
++  url.searchParams.set('radiuses', '55;unlimited');
++  url.searchParams.set('approaches', 'curb;unrestricted');
++  const response = await fetchJson(url, 'Mapbox Pickup Snap', 9000) as MapboxDirectionsResponse;
++  if (response.code !== 'Ok') return null;
++  const point = asCoordinate(response.waypoints?.[0]?.location);
++  const route = response.routes?.[0];
++  if (!point || !route) return null;
++  return {
++    point,
++    distanceKm: Math.max(0.1, Number(route.distance ?? 0) / 1000),
++    durationMin: Math.max(1, Math.ceil(Number(route.duration ?? 0) / 60)),
++    waypointName: text(response.waypoints?.[0]?.name),
++    geometry: coordinatesToPoints(route.geometry?.coordinates),
++  };
++}
++
++function pointAlongLine(points: Point[], distanceM: number): Point | null {
++  if (points.length < 2) return null;
++  let travelled = 0;
++  for (let index = 1; index < points.length; index++) {
++    const start = points[index - 1];
++    const end = points[index];
++    const segment = haversineMeters(start, end);
++    if (segment <= 0) continue;
++    if (travelled + segment >= distanceM) {
++      const t = Math.max(0, Math.min(1, (distanceM - travelled) / segment));
++      return {
++        lat: start.lat + (end.lat - start.lat) * t,
++        lng: start.lng + (end.lng - start.lng) * t,
++      };
++    }
++    travelled += segment;
++  }
++  return points[points.length - 1];
++}
++
++async function buildPickupCandidates(origin: Point, destination: Point) {
++  const seeds = [
++    origin,
++    offsetPoint(origin, 24, 0),
++    offsetPoint(origin, 28, 120),
++    offsetPoint(origin, 28, 240),
++    offsetPoint(origin, 48, 60),
++    offsetPoint(origin, 48, 180),
++    offsetPoint(origin, 48, 300),
++  ];
++  const snapped = await Promise.all(
++    seeds.map((seed) => snapPickupSeed(seed, destination).catch(() => null)),
++  );
++  const unique: Array<NonNullable<Awaited<ReturnType<typeof snapPickupSeed>>>> = [];
++  for (const item of snapped) {
++    if (!item) continue;
++    if (haversineMeters(origin, item.point) > 140) continue;
++    if (unique.some((other) => haversineMeters(other.point, item.point) < 13)) continue;
++    unique.push(item);
++  }
++  unique.sort((a, b) => {
++    const routeDelta = a.durationMin - b.durationMin;
++    if (routeDelta !== 0) return routeDelta;
++    return haversineMeters(origin, a.point) - haversineMeters(origin, b.point);
++  });
++  let reference = unique.find((item) => item.geometry?.length >= 2);
++  if (!reference) {
++    const fallback = await directions(origin, destination, {
++      profile: 'driving-traffic',
++      continue_straight: false,
++    }).catch(() => null);
++    const fallbackRoute = fallback?.routes?.[0];
++    const geometry = coordinatesToPoints(fallbackRoute?.geometry?.coordinates);
++    if (fallbackRoute && geometry.length >= 2) {
++      reference = {
++        point: geometry[0],
++        distanceKm: Math.max(.1, Number(fallbackRoute.distance ?? 0) / 1000),
++        durationMin: Math.max(1, Math.ceil(Number(fallbackRoute.duration ?? 0) / 60)),
++        waypointName: text(fallback?.waypoints?.[0]?.name),
++        geometry,
++      };
++      if (!unique.some((item) => haversineMeters(item.point, reference!.point) < 13)) {
++        unique.unshift(reference);
++      }
++    }
++  }
++  const selected = unique.slice(0, 3);
++  for (const distance of [16, 34, 56, 82, 110, 135]) {
++    if (selected.length >= 3 || !reference) break;
++    const point = pointAlongLine(reference.geometry, distance);
++    if (!point || haversineMeters(origin, point) > 140) continue;
++    if (selected.some((other) => haversineMeters(other.point, point) < 13)) continue;
++    const remainingRatio = Math.max(.2, 1 - distance / Math.max(100, reference.distanceKm * 1000));
++    selected.push({
++      point,
++      distanceKm: Math.max(.1, reference.distanceKm * remainingRatio),
++      durationMin: Math.max(1, Math.ceil(reference.durationMin * remainingRatio)),
++      waypointName: '',
++      geometry: reference.geometry,
++    });
++  }
++  if (selected.length === 0) {
++    selected.push({ point: origin, distanceKm: 0, durationMin: 1, waypointName: '', geometry: [] });
++  }
++  const resolved = await Promise.all(selected.map(async (item, index) => {
++    const address = await reverseGeocode(item.point).catch(() => ({
++      ...item.point,
++      address: item.waypointName || `Ponto de embarque ${index + 1}`,
++    }));
++    return {
++      id: `pickup-${index + 1}`,
++      label: index === 0 ? 'Melhor ponto sugerido' : `Opção ${index + 1}`,
++      address: address.address || item.waypointName || `Ponto de embarque ${index + 1}`,
++      lat: item.point.lat,
++      lng: item.point.lng,
++      walking_distance_m: Math.round(haversineMeters(origin, item.point)),
++      route_distance_km: Number(item.distanceKm.toFixed(3)),
++      route_duration_min: item.durationMin,
++    };
++  }));
++  return resolved;
++}
++
+ function routePayload(
+   route: NonNullable<MapboxDirectionsResponse['routes']>[number],
+   index: number,
+@@ -366,6 +524,24 @@ serve(async (req) => {
+       });
+     }
+ 
++    if (action === 'pickup_candidates') {
++      const origin = asPoint(body.origin ?? body.pickup);
++      const destination = asPoint(body.destination);
++      if (!origin || !destination) {
++        return json({
++          ok: false,
++          error: 'Origem e destino são obrigatórios para sugerir o embarque.',
++        }, 400);
++      }
++      const candidates = await buildPickupCandidates(origin, destination);
++      return json({
++        ok: true,
++        provider: 'mapbox',
++        candidates,
++        backend_version: backendVersion,
++      });
++    }
++
+     let origin = asPoint(body.origin);
+     let destination = asPoint(body.destination);
+     let originAddress = text(body.origin_address);
+diff --git a/supabase/functions/stripe_payment_webhook/index.ts b/supabase/functions/stripe_payment_webhook/index.ts
+index d4dacbf..9df9e33 100644
+--- a/supabase/functions/stripe_payment_webhook/index.ts
++++ b/supabase/functions/stripe_payment_webhook/index.ts
+@@ -1,5 +1,6 @@
+ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+ import { createAdminClient, json } from '../_shared/client.ts';
++import { rideRecipients, sendPushToUsers } from '../_shared/push.ts';
+ import {
+   mapStripePaymentIntentStatus,
+   stripeConfig,
+@@ -16,7 +17,35 @@ import {
+ } from '../_shared/stripe_connect.ts';
+ 
+ type JsonMap = Record<string, any>;
+-const VERSION = '10.20';
++const VERSION = '10.40.35';
++
++
++async function notifyDriverRouteChange(transaction: JsonMap) {
++  const routeChangeId = String(transaction.route_change_id ?? '');
++  if (!routeChangeId) return;
++  const recipients = await rideRecipients(
++    transaction.ride_id ? String(transaction.ride_id) : null,
++    transaction.ride_request_id ? String(transaction.ride_request_id) : null,
++  );
++  if (!recipients.driverUserId) return;
++  await sendPushToUsers(
++    [{ userId: recipients.driverUserId, appType: 'driver' }],
++    {
++      eventType: 'ride_route_changed',
++      kind: 'ride_update',
++      title: 'Rota da corrida alterada',
++      body: 'A cobrança complementar foi confirmada. Atualize a navegação da corrida.',
++      data: {
++        screen: 'active_ride',
++        ride_request_id: transaction.ride_request_id ?? null,
++        ride_id: transaction.ride_id ?? null,
++        route_change_id: routeChangeId,
++      },
++      idempotencyKey: `ride-route-change:${routeChangeId}:webhook-applied`,
++      channelId: 'ride_updates',
++    },
++  );
++}
+ 
+ async function applyPaymentIntent(admin: any, intent: StripePaymentIntent) {
+   const transactionId = String(intent.metadata?.transaction_id ?? '');
+@@ -50,6 +79,31 @@ async function applyPaymentIntent(admin: any, intent: StripePaymentIntent) {
+     updated_at: now,
+   }).eq('id', transaction.id);
+   if (update.error) throw update.error;
++  if (transaction.payment_purpose === 'route_adjustment' && transaction.route_change_id) {
++    if (mapped.transaction === 'approved') {
++      const applied = await admin.rpc('apply_ride_route_change_rpc', {
++        p_route_change_id: transaction.route_change_id,
++        p_client_id: transaction.user_id,
++        p_transaction_id: transaction.id,
++        p_provider_refund_ids: [],
++      });
++      if (applied.error) throw applied.error;
++      await notifyDriverRouteChange(transaction);
++    } else {
++      const routeStatus = mapped.ride === 'failed' ? 'awaiting_payment' : 'payment_processing';
++      const routeUpdate = await admin.from('ride_route_changes').update({
++        status: routeStatus,
++        payment_transaction_id: transaction.id,
++        failure_reason: mapped.ride === 'failed'
++          ? (intent.last_payment_error?.message ?? 'A cobrança adicional não foi aprovada.')
++          : null,
++        updated_at: now,
++      }).eq('id', transaction.route_change_id);
++      if (routeUpdate.error) throw routeUpdate.error;
++    }
++    return;
++  }
++
+   const common = {
+     payment_status: mapped.ride,
+     payment_provider: 'stripe',
+diff --git a/supabase/functions/update_ride_route/index.ts b/supabase/functions/update_ride_route/index.ts
+new file mode 100644
+index 0000000..eee1db3
+--- /dev/null
++++ b/supabase/functions/update_ride_route/index.ts
+@@ -0,0 +1,508 @@
++import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
++import { corsHeaders } from '../_shared/cors.ts';
++import { assertUser, createAdminClient, json } from '../_shared/client.ts';
++import { rideRecipients, sendPushToUsers } from '../_shared/push.ts';
++import { stripeForm, stripeRequest } from '../_shared/stripe.ts';
++
++const VERSION = '10.40.35';
++type JsonMap = Record<string, any>;
++
++type RouteEstimate = {
++  distanceKm: number;
++  durationMin: number;
++  geometry: number[][];
++};
++
++function coordinate(value: unknown, label: string, min: number, max: number) {
++  const parsed = Number(value);
++  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
++    throw new Response(JSON.stringify({ error: `${label} inválida.` }), {
++      status: 400,
++      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++    });
++  }
++  return parsed;
++}
++
++function money(value: unknown) {
++  return Math.round((Number(value ?? 0) + Number.EPSILON) * 100) / 100;
++}
++
++async function routeEstimate(
++  pickupLat: number,
++  pickupLng: number,
++  destinationLat: number,
++  destinationLng: number,
++): Promise<RouteEstimate> {
++  const token = (Deno.env.get('MAPBOX_ACCESS_TOKEN') ?? Deno.env.get('MAPBOX_PUBLIC_TOKEN') ?? '').trim();
++  if (!token) throw new Error('MAPBOX_ACCESS_TOKEN não configurado no Supabase.');
++  const coordinates = `${pickupLng},${pickupLat};${destinationLng},${destinationLat}`;
++  const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${coordinates}`);
++  url.searchParams.set('access_token', token);
++  url.searchParams.set('alternatives', 'false');
++  url.searchParams.set('geometries', 'geojson');
++  url.searchParams.set('overview', 'full');
++  url.searchParams.set('steps', 'false');
++  url.searchParams.set('language', 'pt-BR');
++  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(13000) });
++  const payload = await response.json().catch(() => ({})) as JsonMap;
++  const route = payload.routes?.[0];
++  const distance = Number(route?.distance);
++  const duration = Number(route?.duration);
++  const geometry = Array.isArray(route?.geometry?.coordinates) ? route.geometry.coordinates : [];
++  if (!response.ok || payload.code !== 'Ok' || !Number.isFinite(distance) || !Number.isFinite(duration)) {
++    throw new Error(payload.message || `Não foi possível calcular a nova rota (${response.status}).`);
++  }
++  return {
++    distanceKm: Math.max(.1, Math.round(distance) / 1000),
++    durationMin: Math.max(1, Math.ceil(duration / 60)),
++    geometry,
++  };
++}
++
++async function netPaidTotal(admin: any, requestId: string) {
++  const { data, error } = await admin.from('payment_transactions')
++    .select('amount,refunded_amount,status')
++    .eq('ride_request_id', requestId)
++    .eq('provider', 'stripe')
++    .in('payment_purpose', ['ride_fare', 'route_adjustment'])
++    .in('status', ['approved', 'partially_refunded']);
++  if (error) throw error;
++  return money((data ?? []).reduce((sum: number, row: JsonMap) =>
++    sum + money(row.amount) - money(row.refunded_amount), 0));
++}
++
++function refundsForRouteChange(transactions: JsonMap[], routeChangeId: string) {
++  const refunds: JsonMap[] = [];
++  for (const transaction of transactions) {
++    const raw = transaction.raw_response && typeof transaction.raw_response === 'object'
++      ? transaction.raw_response
++      : {};
++    const items = Array.isArray(raw.route_change_refunds)
++      ? raw.route_change_refunds
++      : [];
++    for (const providerRefund of items) {
++      if (String(providerRefund?.metadata?.route_change_id ?? '') !== routeChangeId) continue;
++      const amount = money(Number(providerRefund?.amount ?? 0) / 100);
++      if (amount <= 0) continue;
++      refunds.push({
++        transaction_id: transaction.id,
++        amount,
++        provider_refund: providerRefund,
++      });
++    }
++  }
++  return refunds;
++}
++
++async function refundRouteDifference(admin: any, requestId: string, routeChangeId: string, amount: number) {
++  const { data, error } = await admin.from('payment_transactions')
++    .select('*')
++    .eq('ride_request_id', requestId)
++    .eq('provider', 'stripe')
++    .in('payment_purpose', ['ride_fare', 'route_adjustment'])
++    .in('status', ['approved', 'partially_refunded'])
++    .order('created_at', { ascending: false });
++  if (error) throw error;
++
++  const transactions = (data ?? []) as JsonMap[];
++  const refunds = refundsForRouteChange(transactions, routeChangeId);
++  const alreadyRefunded = money(refunds.reduce(
++    (sum: number, item: JsonMap) => sum + money(item.amount),
++    0,
++  ));
++  let remaining = money(Math.max(0, money(amount) - alreadyRefunded));
++
++  for (const transaction of transactions) {
++    if (remaining <= 0) break;
++    const paid = money(transaction.amount);
++    const refunded = money(transaction.refunded_amount);
++    const available = money(paid - refunded);
++    if (available <= 0 || !transaction.provider_payment_id) continue;
++    const current = money(Math.min(remaining, available));
++    const providerRefund = await stripeRequest<JsonMap>(
++      '/v1/refunds',
++      {
++        method: 'POST',
++        body: stripeForm({
++          payment_intent: transaction.provider_payment_id,
++          amount: Math.round(current * 100),
++          reverse_transfer: false,
++          'metadata[transaction_id]': transaction.id,
++          'metadata[route_change_id]': routeChangeId,
++          'metadata[reason]': 'ride_route_recalculation',
++        }),
++      },
++      `route-refund-${routeChangeId}-${transaction.id}-${Math.round(current * 100)}`,
++    );
++    const nextRefunded = money(refunded + current);
++    const nextStatus = nextRefunded >= paid ? 'refunded' : 'partially_refunded';
++    const raw = transaction.raw_response && typeof transaction.raw_response === 'object'
++      ? transaction.raw_response
++      : {};
++    const update = await admin.from('payment_transactions').update({
++      status: nextStatus,
++      refunded_amount: nextRefunded,
++      refunded_at: new Date().toISOString(),
++      raw_response: { ...raw, route_change_refunds: [...(raw.route_change_refunds ?? []), providerRefund] },
++      updated_at: new Date().toISOString(),
++    }).eq('id', transaction.id);
++    if (update.error) throw update.error;
++    refunds.push({ transaction_id: transaction.id, amount: current, provider_refund: providerRefund });
++    remaining = money(remaining - current);
++  }
++  if (remaining > 0) throw new Error('Não foi possível localizar saldo suficiente para o estorno parcial.');
++  return refunds;
++}
++
++async function notifyDriver(admin: any, requestId: string, rideId: string | null, change: JsonMap) {
++  const recipients = await rideRecipients(rideId, requestId);
++  if (!recipients.driverUserId) return;
++  await sendPushToUsers(
++    [{ userId: recipients.driverUserId, appType: 'driver' }],
++    {
++      eventType: 'ride_route_changed',
++      kind: 'ride_update',
++      title: change.change_type === 'pickup' ? 'Ponto de embarque alterado' : 'Destino da corrida alterado',
++      body: 'A rota e o valor foram recalculados. Abra a corrida para atualizar a navegação.',
++      data: {
++        screen: 'active_ride',
++        ride_request_id: requestId,
++        ride_id: rideId,
++        route_change_id: change.id,
++        change_type: change.change_type,
++      },
++      idempotencyKey: `ride-route-change:${change.id}:driver`,
++      channelId: 'ride_updates',
++    },
++  );
++}
++
++
++async function resumeRouteChange(admin: any, userId: string, change: JsonMap) {
++  const routeChangeId = String(change.id ?? '');
++  const requestId = String(change.ride_request_id ?? '');
++  const rideId = change.ride_id ? String(change.ride_id) : null;
++  const additionalCharge = money(change.additional_charge_amount);
++  const refundAmount = money(change.refund_amount);
++
++  let transaction: JsonMap | null = null;
++  if (additionalCharge > 0) {
++    const txResult = await admin.from('payment_transactions').select('*')
++      .eq('route_change_id', routeChangeId)
++      .eq('payment_purpose', 'route_adjustment')
++      .order('created_at', { ascending: false })
++      .limit(1)
++      .maybeSingle();
++    if (txResult.error) throw txResult.error;
++    transaction = txResult.data as JsonMap | null;
++    if (transaction?.status !== 'approved') {
++      return {
++        route_change: change,
++        requires_payment: true,
++        applied: false,
++        old_price: money(change.old_price),
++        new_price: money(change.new_price),
++        price_delta: money(change.price_delta),
++        backend_version: VERSION,
++      };
++    }
++  }
++
++  const applying = await admin.from('ride_route_changes').update({
++    status: refundAmount > 0 ? 'refund_processing' : 'applying',
++    failure_reason: null,
++    updated_at: new Date().toISOString(),
++  }).eq('id', routeChangeId)
++    .in('status', ['created', 'awaiting_payment', 'payment_processing', 'refund_processing', 'applying', 'cancelled'])
++    .select('*')
++    .maybeSingle();
++  if (applying.error) throw applying.error;
++  const effectiveChange = (applying.data ?? change) as JsonMap;
++
++  let refunds: JsonMap[] = [];
++  if (refundAmount > 0) {
++    refunds = await refundRouteDifference(admin, requestId, routeChangeId, refundAmount);
++  }
++
++  const applied = await admin.rpc('apply_ride_route_change_rpc', {
++    p_route_change_id: routeChangeId,
++    p_client_id: userId,
++    p_transaction_id: transaction?.id ?? null,
++    p_provider_refund_ids: refunds,
++  });
++  if (applied.error) throw applied.error;
++  await notifyDriver(admin, requestId, rideId, effectiveChange);
++  return {
++    ...applied.data,
++    requires_payment: false,
++    applied: true,
++    refund_amount: refundAmount,
++    refunds,
++    old_price: money(change.old_price),
++    new_price: money(change.new_price),
++    price_delta: money(change.price_delta),
++    backend_version: VERSION,
++  };
++}
++
++async function cancelPendingRouteChange(admin: any, userId: string, routeChangeId: string) {
++  const changeResult = await admin.from('ride_route_changes').select('*')
++    .eq('id', routeChangeId).eq('client_id', userId).maybeSingle();
++  if (changeResult.error) throw changeResult.error;
++  const change = changeResult.data as JsonMap | null;
++  if (!change) throw new Error('Alteração de rota não encontrada.');
++  if (change.status === 'applied') throw new Error('A alteração já foi aplicada.');
++  if (money(change.refund_amount) > 0 &&
++      ['refund_processing', 'applying'].includes(String(change.status))) {
++    const resumed = await resumeRouteChange(admin, userId, change);
++    return resumed.route_change ?? change;
++  }
++  const txResult = await admin.from('payment_transactions').select('*')
++    .eq('route_change_id', routeChangeId)
++    .order('created_at', { ascending: false }).limit(1).maybeSingle();
++  if (txResult.error) throw txResult.error;
++  const transaction = txResult.data as JsonMap | null;
++  if (transaction?.status === 'approved') {
++    const applied = await admin.rpc('apply_ride_route_change_rpc', {
++      p_route_change_id: routeChangeId,
++      p_client_id: userId,
++      p_transaction_id: transaction.id,
++      p_provider_refund_ids: [],
++    });
++    if (applied.error) throw applied.error;
++    await notifyDriver(
++      admin,
++      String(change.ride_request_id ?? ''),
++      change.ride_id ? String(change.ride_id) : null,
++      change,
++    );
++    return applied.data?.route_change ?? change;
++  }
++  if (transaction?.provider_payment_id && ['pending', 'in_process'].includes(String(transaction.status))) {
++    try {
++      await stripeRequest(
++        `/v1/payment_intents/${encodeURIComponent(String(transaction.provider_payment_id))}/cancel`,
++        { method: 'POST', body: '' },
++        `cancel-route-change-${routeChangeId}`,
++      );
++    } catch (_) {
++      // O webhook ainda pode confirmar o estado final; a rota só aplica com pagamento aprovado.
++    }
++  }
++  if (transaction?.id) {
++    await admin.from('payment_transactions').update({
++      status: 'cancelled',
++      status_detail: 'route_change_cancelled_by_client',
++      updated_at: new Date().toISOString(),
++    }).eq('id', transaction.id);
++  }
++  const updated = await admin.from('ride_route_changes').update({
++    status: 'cancelled',
++    failure_reason: null,
++    updated_at: new Date().toISOString(),
++  }).eq('id', routeChangeId).select('*').single();
++  if (updated.error) throw updated.error;
++  return updated.data;
++}
++
++serve(async (req) => {
++  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
++  if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405, corsHeaders);
++  try {
++    const { supabase, user } = await assertUser(req);
++    const admin = createAdminClient();
++    const body = await req.json().catch(() => ({})) as JsonMap;
++    if (String(body.action ?? '') === 'cancel') {
++      const routeChangeId = String(body.route_change_id ?? '').trim();
++      if (!routeChangeId) return json({ error: 'Informe a alteração de rota.' }, 400, corsHeaders);
++      const cancelled = await cancelPendingRouteChange(admin, user.id, routeChangeId);
++      const finalStatus = String(cancelled?.status ?? '');
++      return json({ data: {
++        route_change: cancelled,
++        cancelled: finalStatus === 'cancelled',
++        applied: finalStatus === 'applied',
++        backend_version: VERSION,
++      } }, 200, corsHeaders);
++    }
++    const changeType = String(body.change_type ?? '').trim().toLowerCase();
++    if (!['pickup', 'destination', 'both'].includes(changeType)) {
++      return json({ error: 'Tipo de alteração inválido.' }, 400, corsHeaders);
++    }
++
++    const activeResult = await supabase.rpc('get_my_active_ride_rpc');
++    if (activeResult.error) throw activeResult.error;
++    const request = activeResult.data?.ride_request as JsonMap | undefined;
++    const ride = activeResult.data?.ride as JsonMap | undefined;
++    if (!request?.id) return json({ error: 'Nenhuma corrida ativa encontrada.' }, 404, corsHeaders);
++    const status = String(ride?.status ?? request.status ?? '');
++    const allowed = ['awaiting_payment', 'searching', 'queued', 'accepted', 'driver_arriving', 'driver_arrived', 'in_progress'];
++    if (!allowed.includes(status)) return json({ error: 'Esta corrida não aceita alteração de rota.' }, 409, corsHeaders);
++    if (['pickup', 'both'].includes(changeType) && (status === 'in_progress' || ride?.boarding_confirmed_at)) {
++      return json({ error: 'A origem só pode ser alterada antes do embarque.' }, 409, corsHeaders);
++    }
++
++    const pendingResult = await admin.from('ride_route_changes').select('*')
++      .eq('ride_request_id', request.id)
++      .eq('client_id', user.id)
++      .in('status', [
++        'created', 'awaiting_payment', 'payment_processing',
++        'refund_processing', 'applying',
++      ])
++      .order('created_at', { ascending: false })
++      .limit(1)
++      .maybeSingle();
++    if (pendingResult.error) throw pendingResult.error;
++    if (pendingResult.data) {
++      const resumed = await resumeRouteChange(admin, user.id, pendingResult.data as JsonMap);
++      return json({ data: resumed }, 200, corsHeaders);
++    }
++
++    const oldPickupLat = Number(request.pickup_lat);
++    const oldPickupLng = Number(request.pickup_lng);
++    const oldDestinationLat = Number(request.destination_lat);
++    const oldDestinationLng = Number(request.destination_lng);
++    const pickupLat = ['pickup', 'both'].includes(changeType)
++      ? coordinate(body.pickup_lat, 'Latitude da origem', -90, 90)
++      : oldPickupLat;
++    const pickupLng = ['pickup', 'both'].includes(changeType)
++      ? coordinate(body.pickup_lng, 'Longitude da origem', -180, 180)
++      : oldPickupLng;
++    const destinationLat = ['destination', 'both'].includes(changeType)
++      ? coordinate(body.destination_lat, 'Latitude do destino', -90, 90)
++      : oldDestinationLat;
++    const destinationLng = ['destination', 'both'].includes(changeType)
++      ? coordinate(body.destination_lng, 'Longitude do destino', -180, 180)
++      : oldDestinationLng;
++    const pickupAddress = ['pickup', 'both'].includes(changeType)
++      ? String(body.pickup_address ?? '').trim()
++      : String(request.pickup_address ?? '');
++    const destinationAddress = ['destination', 'both'].includes(changeType)
++      ? String(body.destination_address ?? '').trim()
++      : String(request.destination_address ?? '');
++    if (!pickupAddress || !destinationAddress) return json({ error: 'Informe o novo endereço.' }, 400, corsHeaders);
++
++    const route = await routeEstimate(pickupLat, pickupLng, destinationLat, destinationLng);
++    const fareResult = await admin.rpc('calculate_ride_options_rpc', {
++      p_pickup_lat: pickupLat,
++      p_pickup_lng: pickupLng,
++      p_destination_lat: destinationLat,
++      p_destination_lng: destinationLng,
++      p_city: null,
++      p_distance_km: route.distanceKm,
++      p_duration_min: route.durationMin,
++    });
++    if (fareResult.error) throw fareResult.error;
++    if (fareResult.data?.serviceable === false) {
++      return json({ error: fareResult.data?.message ?? 'A nova rota está fora da área de atendimento.' }, 409, corsHeaders);
++    }
++    const category = String(request.vehicle_category ?? ride?.vehicle_category ?? 'x_compact');
++    const quote = (fareResult.data?.options ?? []).find((item: JsonMap) => String(item.code) === category);
++    if (!quote) return json({ error: 'A modalidade escolhida não atende a nova rota.' }, 409, corsHeaders);
++
++    const oldPrice = money(request.estimated_price ?? ride?.final_price);
++    const newPrice = money(quote.estimated_price);
++    const delta = money(newPrice - oldPrice);
++    const online = String(request.payment_channel ?? ride?.payment_channel) === 'online' &&
++      String(request.payment_timing ?? ride?.payment_timing) === 'prepaid';
++    const paidTotal = online ? await netPaidTotal(admin, String(request.id)) : 0;
++    const initialUnpaid = online && paidTotal <= 0 && status === 'awaiting_payment';
++    const additionalCharge = online && !initialUnpaid && delta > 0 ? delta : 0;
++    const refundAmount = online && !initialUnpaid && delta < 0 ? Math.min(Math.abs(delta), paidTotal) : 0;
++
++    if (initialUnpaid) {
++      const oldPending = await admin.from('payment_transactions').select('*')
++        .eq('ride_request_id', request.id)
++        .eq('payment_purpose', 'ride_fare')
++        .in('status', ['pending', 'in_process'])
++        .order('created_at', { ascending: false }).limit(1).maybeSingle();
++      if (oldPending.error) throw oldPending.error;
++      if (oldPending.data?.provider_payment_id) {
++        try {
++          await stripeRequest(
++            `/v1/payment_intents/${encodeURIComponent(String(oldPending.data.provider_payment_id))}/cancel`,
++            { method: 'POST', body: '' },
++            `replace-unpaid-route-${request.id}-${request.route_revision ?? 0}`,
++          );
++        } catch (_) {}
++      }
++      if (oldPending.data?.id) {
++        await admin.from('payment_transactions').update({
++          status: 'cancelled',
++          status_detail: 'route_changed_before_initial_payment',
++          updated_at: new Date().toISOString(),
++        }).eq('id', oldPending.data.id);
++      }
++    }
++
++    const inserted = await admin.from('ride_route_changes').insert({
++      ride_request_id: request.id,
++      ride_id: ride?.id ?? null,
++      client_id: user.id,
++      change_type: changeType,
++      status: additionalCharge > 0 ? 'awaiting_payment' : refundAmount > 0 ? 'refund_processing' : 'created',
++      previous_status: status,
++      old_pickup_address: request.pickup_address,
++      old_pickup_lat: oldPickupLat,
++      old_pickup_lng: oldPickupLng,
++      new_pickup_address: pickupAddress,
++      new_pickup_lat: pickupLat,
++      new_pickup_lng: pickupLng,
++      old_destination_address: request.destination_address,
++      old_destination_lat: oldDestinationLat,
++      old_destination_lng: oldDestinationLng,
++      new_destination_address: destinationAddress,
++      new_destination_lat: destinationLat,
++      new_destination_lng: destinationLng,
++      old_distance_km: request.estimated_distance_km ?? ride?.distance_km,
++      old_duration_min: request.estimated_duration_min ?? ride?.duration_min,
++      new_distance_km: route.distanceKm,
++      new_duration_min: route.durationMin,
++      old_price: oldPrice,
++      new_price: newPrice,
++      price_delta: delta,
++      additional_charge_amount: additionalCharge,
++      refund_amount: refundAmount,
++      payment_method: request.payment_method ?? ride?.payment_method,
++      payment_timing: request.payment_timing ?? ride?.payment_timing,
++      payment_channel: request.payment_channel ?? ride?.payment_channel,
++      route_geometry: route.geometry,
++      fare_snapshot: quote,
++    }).select('*').single();
++    if (inserted.error) {
++      if (inserted.error.code === '23505') {
++        return json({ error: 'Já existe uma alteração de rota em processamento.' }, 409, corsHeaders);
++      }
++      throw inserted.error;
++    }
++    const change = inserted.data as JsonMap;
++
++    if (additionalCharge > 0) {
++      return json({ data: {
++        route_change: change,
++        requires_payment: true,
++        applied: false,
++        old_price: oldPrice,
++        new_price: newPrice,
++        price_delta: delta,
++        backend_version: VERSION,
++      } }, 200, corsHeaders);
++    }
++
++    try {
++      const resumed = await resumeRouteChange(admin, user.id, change);
++      return json({ data: resumed }, 200, corsHeaders);
++    } catch (error) {
++      await admin.from('ride_route_changes').update({
++        failure_reason: error instanceof Error ? error.message : String(error),
++        updated_at: new Date().toISOString(),
++      }).eq('id', change.id);
++      throw error;
++    }
++  } catch (error) {
++    if (error instanceof Response) return error;
++    const message = error instanceof Error ? error.message : String(error);
++    console.error(`[RiderX route update ${VERSION}]`, message);
++    return json({ error: `${message} [backend ${VERSION}]` }, 500, corsHeaders);
++  }
++});
+diff --git a/supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql b/supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql
+new file mode 100644
+index 0000000..fb2e0dc
+--- /dev/null
++++ b/supabase/migrations/036_hotfix_10_40_35_client_route_editing_pickup_candidates.sql
+@@ -0,0 +1,410 @@
++-- RiderX Hotfix 10.40.35
++-- Ponto de embarque sugerido e alteração transacional de origem/destino.
++
++create extension if not exists pgcrypto;
++create extension if not exists postgis;
++
++alter table public.ride_requests
++  add column if not exists route_revision integer not null default 0,
++  add column if not exists last_route_change_at timestamptz;
++
++alter table public.rides
++  add column if not exists route_revision integer not null default 0,
++  add column if not exists last_route_change_at timestamptz;
++
++create table if not exists public.ride_route_changes (
++  id uuid primary key default gen_random_uuid(),
++  ride_request_id uuid not null references public.ride_requests(id) on delete cascade,
++  ride_id uuid references public.rides(id) on delete cascade,
++  client_id uuid not null references public.profiles(id) on delete restrict,
++  change_type text not null check (change_type in ('pickup','destination','both')),
++  status text not null default 'created' check (status in (
++    'created','awaiting_payment','payment_processing','refund_processing',
++    'applying','applied','cancelled','failed'
++  )),
++  previous_status text not null,
++  old_pickup_address text,
++  old_pickup_lat double precision,
++  old_pickup_lng double precision,
++  new_pickup_address text,
++  new_pickup_lat double precision,
++  new_pickup_lng double precision,
++  old_destination_address text,
++  old_destination_lat double precision,
++  old_destination_lng double precision,
++  new_destination_address text,
++  new_destination_lat double precision,
++  new_destination_lng double precision,
++  old_distance_km numeric(10,3),
++  old_duration_min integer,
++  new_distance_km numeric(10,3) not null,
++  new_duration_min integer not null,
++  old_price numeric(12,2) not null,
++  new_price numeric(12,2) not null,
++  price_delta numeric(12,2) not null,
++  additional_charge_amount numeric(12,2) not null default 0,
++  refund_amount numeric(12,2) not null default 0,
++  payment_method text,
++  payment_timing text,
++  payment_channel text,
++  payment_transaction_id uuid references public.payment_transactions(id) on delete set null,
++  provider_refund_ids jsonb not null default '[]'::jsonb,
++  route_geometry jsonb not null default '[]'::jsonb,
++  fare_snapshot jsonb not null default '{}'::jsonb,
++  failure_reason text,
++  applied_at timestamptz,
++  created_at timestamptz not null default now(),
++  updated_at timestamptz not null default now()
++);
++
++create index if not exists idx_ride_route_changes_request_created
++  on public.ride_route_changes(ride_request_id, created_at desc);
++create index if not exists idx_ride_route_changes_ride_created
++  on public.ride_route_changes(ride_id, created_at desc)
++  where ride_id is not null;
++create unique index if not exists uq_pending_route_change_per_request
++  on public.ride_route_changes(ride_request_id)
++  where status in ('created','awaiting_payment','payment_processing','refund_processing','applying');
++
++alter table public.payment_transactions
++  add column if not exists route_change_id uuid references public.ride_route_changes(id) on delete set null;
++
++alter table public.payment_transactions
++  drop constraint if exists payment_transactions_payment_purpose_check;
++alter table public.payment_transactions
++  add constraint payment_transactions_payment_purpose_check
++  check (payment_purpose in ('ride_fare','cancellation_fee','route_adjustment'));
++
++create index if not exists idx_payment_transactions_route_change
++  on public.payment_transactions(route_change_id, created_at desc)
++  where route_change_id is not null;
++
++alter table public.ride_route_changes enable row level security;
++
++-- Impede finalizar a viagem enquanto uma alteração financeira/de rota está em
++-- processamento. O trigger roda na mesma transação do finish_ride_rpc e fecha
++-- a janela de corrida entre estorno/cobrança e aplicação da nova rota.
++create or replace function public.block_ride_finish_during_route_change()
++returns trigger
++language plpgsql
++security definer
++set search_path = public
++as $$
++begin
++  if new.status = 'completed'
++     and old.status is distinct from 'completed'
++     and exists (
++       select 1
++         from public.ride_route_changes c
++        where c.ride_request_id = new.ride_request_id
++          and c.status in (
++            'created','awaiting_payment','payment_processing',
++            'refund_processing','applying'
++          )
++     ) then
++    raise exception 'Existe uma alteração de rota em processamento. Aguarde a confirmação antes de finalizar.';
++  end if;
++  return new;
++end;
++$$;
++
++drop trigger if exists zzy_block_ride_finish_during_route_change on public.rides;
++create trigger zzy_block_ride_finish_during_route_change
++before update of status on public.rides
++for each row execute function public.block_ride_finish_during_route_change();
++
++drop policy if exists ride_route_changes_participants_select on public.ride_route_changes;
++create policy ride_route_changes_participants_select
++on public.ride_route_changes for select to authenticated
++using (
++  client_id = auth.uid()
++  or public.is_admin()
++  or exists (
++    select 1
++      from public.rides r
++      join public.drivers d on d.id = r.driver_id
++     where r.id = ride_route_changes.ride_id
++       and d.user_id = auth.uid()
++  )
++);
++
++drop policy if exists ride_route_changes_no_direct_insert on public.ride_route_changes;
++create policy ride_route_changes_no_direct_insert
++on public.ride_route_changes for insert to authenticated with check (false);
++drop policy if exists ride_route_changes_no_direct_update on public.ride_route_changes;
++create policy ride_route_changes_no_direct_update
++on public.ride_route_changes for update to authenticated using (false) with check (false);
++drop policy if exists ride_route_changes_no_direct_delete on public.ride_route_changes;
++create policy ride_route_changes_no_direct_delete
++on public.ride_route_changes for delete to authenticated using (false);
++
++create or replace function public.apply_ride_route_change_rpc(
++  p_route_change_id uuid,
++  p_client_id uuid,
++  p_transaction_id uuid default null,
++  p_provider_refund_ids jsonb default '[]'::jsonb
++)
++returns jsonb
++language plpgsql
++security definer
++set search_path = public, extensions
++as $$
++declare
++  v_change public.ride_route_changes;
++  v_request public.ride_requests;
++  v_ride public.rides;
++  v_now timestamptz := now();
++  v_offers integer := 0;
++begin
++  select * into v_change
++    from public.ride_route_changes
++   where id = p_route_change_id
++   for update;
++  if not found or v_change.client_id <> p_client_id then
++    raise exception 'Alteração de rota não encontrada.';
++  end if;
++  if v_change.status = 'applied' then
++    select * into v_request from public.ride_requests where id = v_change.ride_request_id;
++    select * into v_ride from public.rides where id = v_change.ride_id;
++    return jsonb_build_object(
++      'route_change', to_jsonb(v_change),
++      'ride_request', to_jsonb(v_request),
++      'ride', case when v_ride.id is null then null else to_jsonb(v_ride) end,
++      'duplicate', true
++    );
++  end if;
++  if v_change.status not in ('created','payment_processing','refund_processing','applying','awaiting_payment','cancelled') then
++    raise exception 'Esta alteração de rota não pode mais ser aplicada.';
++  end if;
++  if v_change.status = 'cancelled' and v_change.additional_charge_amount <= 0 then
++    raise exception 'Esta alteração de rota foi cancelada.';
++  end if;
++  if v_change.additional_charge_amount > 0 then
++    if p_transaction_id is null or not exists (
++      select 1 from public.payment_transactions pt
++       where pt.id = p_transaction_id
++         and pt.route_change_id = v_change.id
++         and pt.status = 'approved'
++         and pt.payment_purpose = 'route_adjustment'
++    ) then
++      raise exception 'A cobrança adicional ainda não foi confirmada.';
++    end if;
++  end if;
++
++  select * into v_request
++    from public.ride_requests
++   where id = v_change.ride_request_id
++   for update;
++  if not found or v_request.client_id <> p_client_id then
++    raise exception 'Solicitação de corrida inválida.';
++  end if;
++  if v_request.status not in (
++    'awaiting_payment','searching','queued','accepted','driver_arriving',
++    'driver_arrived','in_progress'
++  ) then
++    raise exception 'A corrida não aceita mais alteração de rota.';
++  end if;
++
++  select * into v_ride
++    from public.rides
++   where id = v_change.ride_id
++   for update;
++
++  if v_change.change_type in ('pickup','both') then
++    if v_request.status = 'in_progress'
++       or (v_ride.id is not null and v_ride.boarding_confirmed_at is not null) then
++      raise exception 'A origem não pode ser alterada após o embarque.';
++    end if;
++  end if;
++
++  update public.ride_requests
++     set pickup_address = v_change.new_pickup_address,
++         pickup_lat = v_change.new_pickup_lat,
++         pickup_lng = v_change.new_pickup_lng,
++         pickup_location = st_setsrid(
++           st_makepoint(v_change.new_pickup_lng, v_change.new_pickup_lat), 4326
++         )::geography,
++         destination_address = v_change.new_destination_address,
++         destination_lat = v_change.new_destination_lat,
++         destination_lng = v_change.new_destination_lng,
++         destination_location = st_setsrid(
++           st_makepoint(v_change.new_destination_lng, v_change.new_destination_lat), 4326
++         )::geography,
++         estimated_distance_km = v_change.new_distance_km,
++         estimated_duration_min = v_change.new_duration_min,
++         estimated_price = v_change.new_price,
++         fare_snapshot = case
++           when v_change.fare_snapshot = '{}'::jsonb then fare_snapshot
++           else v_change.fare_snapshot
++         end,
++         route_revision = route_revision + 1,
++         last_route_change_at = v_now,
++         state_version = state_version + 1,
++         updated_at = v_now
++   where id = v_request.id
++   returning * into v_request;
++
++  if v_ride.id is not null then
++    update public.rides
++       set pickup_address = v_change.new_pickup_address,
++           pickup_lat = v_change.new_pickup_lat,
++           pickup_lng = v_change.new_pickup_lng,
++           destination_address = v_change.new_destination_address,
++           destination_lat = v_change.new_destination_lat,
++           destination_lng = v_change.new_destination_lng,
++           distance_km = v_change.new_distance_km,
++           duration_min = v_change.new_duration_min,
++           final_price = v_change.new_price,
++           fare_snapshot = case
++             when v_change.fare_snapshot = '{}'::jsonb then fare_snapshot
++             else v_change.fare_snapshot
++           end,
++           route_revision = route_revision + 1,
++           last_route_change_at = v_now,
++           state_version = state_version + 1,
++           last_status_at = v_now,
++           updated_at = v_now
++     where id = v_ride.id
++     returning * into v_ride;
++  end if;
++
++  -- Antes do aceite, o ponto novo invalida a fila anterior e refaz o matching.
++  if v_request.status = 'searching' then
++    update public.ride_offers
++       set status = 'expired',
++           responded_at = coalesce(responded_at, v_now)
++     where ride_request_id = v_request.id
++       and status = 'pending';
++    v_offers := public.create_nearby_driver_offers(v_request.id, 12);
++  end if;
++
++  update public.ride_route_changes
++     set status = 'applied',
++         payment_transaction_id = coalesce(p_transaction_id, payment_transaction_id),
++         provider_refund_ids = coalesce(p_provider_refund_ids, '[]'::jsonb),
++         applied_at = v_now,
++         updated_at = v_now,
++         failure_reason = null
++   where id = v_change.id
++   returning * into v_change;
++
++  if v_ride.id is not null then
++    insert into public.ride_status_events(
++      ride_id, ride_request_id, actor_user_id, actor_role,
++      previous_status, new_status, metadata
++    ) values (
++      v_ride.id, v_request.id, p_client_id, 'client',
++      v_request.status, 'route_changed',
++      jsonb_build_object(
++        'route_change_id', v_change.id,
++        'change_type', v_change.change_type,
++        'old_price', v_change.old_price,
++        'new_price', v_change.new_price,
++        'price_delta', v_change.price_delta,
++        'route_revision', v_ride.route_revision
++      )
++    );
++  end if;
++
++  return jsonb_build_object(
++    'route_change', to_jsonb(v_change),
++    'ride_request', to_jsonb(v_request),
++    'ride', case when v_ride.id is null then null else to_jsonb(v_ride) end,
++    'offers_count', v_offers
++  );
++end;
++$$;
++
++create or replace function public.get_my_ride_route_change_rpc(
++  p_route_change_id uuid
++)
++returns jsonb
++language plpgsql
++stable
++security definer
++set search_path = public
++as $$
++declare
++  v_change public.ride_route_changes;
++  v_transaction public.payment_transactions;
++begin
++  select * into v_change
++    from public.ride_route_changes
++   where id = p_route_change_id
++     and client_id = auth.uid();
++  if not found then raise exception 'Alteração de rota não encontrada.'; end if;
++  select * into v_transaction
++    from public.payment_transactions
++   where route_change_id = v_change.id
++   order by created_at desc
++   limit 1;
++  return jsonb_build_object(
++    'route_change', to_jsonb(v_change),
++    'transaction', case when v_transaction.id is null then null else to_jsonb(v_transaction) end
++  );
++end;
++$$;
++
++-- O valor financeiro final é a soma líquida da tarifa original com ajustes.
++create or replace function public.normalize_hybrid_payment_on_finish()
++returns trigger
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_paid_total numeric(12,2);
++  v_reference text;
++  v_paid_at timestamptz;
++  v_fee_percent numeric(5,2);
++begin
++  if new.status = 'completed' and old.status is distinct from 'completed' then
++    select
++      coalesce(sum(amount - coalesce(refunded_amount,0)),0)::numeric(12,2),
++      max(provider_payment_id),
++      max(paid_at)
++      into v_paid_total, v_reference, v_paid_at
++      from public.payment_transactions
++     where (ride_id = new.id or ride_request_id = new.ride_request_id)
++       and status in ('approved','partially_refunded')
++       and payment_purpose in ('ride_fare','route_adjustment');
++
++    if v_paid_total > 0 then
++      v_fee_percent := greatest(0, coalesce(
++        nullif(new.fare_snapshot ->> 'platform_fee_percent','')::numeric,
++        15
++      ));
++      new.final_price := v_paid_total;
++      new.platform_fee := round((v_paid_total * v_fee_percent / 100)::numeric, 2);
++      new.driver_earning := greatest(0, v_paid_total - new.platform_fee);
++      new.payment_status := 'paid';
++      new.payment_provider := 'stripe';
++      new.payment_reference := v_reference;
++      new.payment_confirmed_at := coalesce(v_paid_at, now());
++      new.paid_at := coalesce(v_paid_at, new.paid_at, now());
++    elsif old.payment_channel = 'physical' then
++      new.payment_status := 'pending_driver_confirmation';
++      new.payment_provider := 'driver_physical';
++      new.payment_reference := null;
++      new.paid_at := null;
++    else
++      new.payment_status := 'pending';
++      new.payment_provider := 'stripe';
++    end if;
++  end if;
++  return new;
++end;
++$$;
++
++revoke all on function public.apply_ride_route_change_rpc(uuid,uuid,uuid,jsonb) from public, anon, authenticated;
++grant execute on function public.apply_ride_route_change_rpc(uuid,uuid,uuid,jsonb) to service_role;
++revoke all on function public.get_my_ride_route_change_rpc(uuid) from public, anon;
++grant execute on function public.get_my_ride_route_change_rpc(uuid) to authenticated, service_role;
++
++do $$
++begin
++  alter publication supabase_realtime add table public.ride_route_changes;
++exception when duplicate_object then null;
++end $$;
++
++notify pgrst, 'reload schema';

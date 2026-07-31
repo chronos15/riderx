@@ -1,0 +1,55 @@
+Rider X — Etapa 10.45 — Arquivos alterados
+
+Base: Etapa 10.44 — Navegação Estável
+Escopo: carteira centralizada, conciliação financeira e testes associados
+
+Arquivos modificados (16):
+- .github/workflows/riderx-regression.yml
+- .github/workflows/riderx-release-candidate.yml
+- apps/admin_panel/package.json
+- apps/admin_panel/src/services/adminService.ts
+- apps/admin_panel/src/views/finance/FinancePage.tsx
+- apps/admin_panel/src/views/settings/OperationsSettings.tsx
+- apps/driver_app/lib/views/home/earnings_page.dart
+- apps/driver_app/pubspec.yaml
+- scripts/verify_release_candidate_10_42.py
+- scripts/verify_stage_10_43.py
+- scripts/verify_stage_10_44.py
+- supabase/functions/_shared/payment_refund.ts
+- supabase/functions/_shared/stripe.ts
+- supabase/functions/_shared/stripe_connect.ts
+- supabase/functions/stripe_payment_webhook/index.ts
+- tests/regression/lib/test_context.mjs
+
+Arquivos novos de implementação/documentação (20):
+- .github/workflows/riderx-financial-reconciliation.yml
+- CHECKLIST_ETAPA_10_45.md
+- ETAPA_10_45_APPLIED.txt
+- README_APLICAR_PACOTE_SIMPLIFICADO_10_45.md
+- README_ETAPA_10_45_CONCILIACAO_CARTEIRA.md
+- README_PROJETO_COMPLETO_10_45.md
+- apps/driver_app/lib/services/driver_wallet_service.dart
+- apps/driver_app/lib/views/home/driver_wallet_page.dart
+- artifacts/financial_reconciliation/STAGE_10_45_PRESERVED_FILES.sha256
+- scripts/deploy_stage_10_45.ps1
+- scripts/deploy_stage_10_45.sh
+- scripts/run_financial_reconciliation_10_45.ps1
+- scripts/run_financial_reconciliation_10_45.sh
+- scripts/verify_stage_10_45.py
+- supabase/functions/driver_wallet/index.ts
+- supabase/functions/driver_wallet_return/index.ts
+- supabase/migrations/040_stage10_45_driver_wallet_reconciliation.sql
+- supabase/snippets/040_stage10_45_post_deploy_checks.sql
+- tests/regression/contracts/wallet_reconciliation_contract.test.mjs
+- tests/regression/e2e/driver_wallet.e2e.test.mjs
+
+Arquivos removidos: nenhum
+
+Metadados da entrega gerados após esta lista:
+- RiderX_Etapa_10_45_CHANGED_FILES.txt
+- RiderX_Etapa_10_45_PRESERVATION_SUMMARY.json
+
+Arquivos de resultado dinâmico não contam como mudança funcional:
+- artifacts/financial_reconciliation/VALIDATION_RESULT.json
+- artifacts/regression/VALIDATION_RESULT.json
+- artifacts/release_candidate/VALIDATION_RESULT.json

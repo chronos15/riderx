@@ -1,0 +1,16 @@
+RiderX Hotfix 10.40.20 — Navegação fluida e em tempo real
+
+Arquivos alterados:
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationOptions.kt
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
+- apps/driver_app/lib/controllers/driver_controller.dart
+- apps/driver_app/lib/services/location_service.dart
+- apps/driver_app/lib/views/home/driver_operation_page.dart
+- apps/driver_app/lib/widgets/native_free_drive_navigation_map.dart
+- apps/driver_app/pubspec.yaml
+
+Arquivos adicionados:
+- README_HOTFIX_ETAPA_10_40_20_NAVEGACAO_FLUIDA_TEMPO_REAL.md
+- scripts/run_hotfix_10_40_20_driver_realtime_navigation.ps1
+- scripts/verify_hotfix_10_40_20.py
+- MANIFEST_HOTFIX_10_40_20.txt

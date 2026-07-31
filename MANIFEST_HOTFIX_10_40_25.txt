@@ -1,0 +1,8 @@
+apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
+apps/driver_app/lib/views/home/driver_operation_page.dart
+apps/driver_app/pubspec.yaml
+README_HOTFIX_ETAPA_10_40_25_CONTROLES_REROUTE.md
+HOTFIX_10_40_25_APPLIED.txt
+MANIFEST_HOTFIX_10_40_25.txt
+scripts/run_hotfix_10_40_25_controls_reroute.ps1
+scripts/verify_hotfix_10_40_25.py

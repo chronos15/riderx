@@ -1,0 +1,5 @@
+Ao aplicar o patch sobre uma instalação existente, remova:
+
+apps/driver_app/assets/vehicles/navigation_arrow.png
+
+O script scripts/run_hotfix_10_40_8_native_mapbox_puck.ps1 realiza essa remoção automaticamente.

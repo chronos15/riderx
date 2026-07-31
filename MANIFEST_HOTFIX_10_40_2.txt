@@ -1,0 +1,28 @@
+RiderX Hotfix 10.40.2 — arquivos adicionados/alterados
+
+ADICIONADOS
+- DELETE_FILES_HOTFIX_10_40_2.txt
+- HOTFIX_10_40_2_APPLIED.txt
+- README_HOTFIX_ETAPA_10_40_2_CHAMADA_NOTIFICACAO_ANDROID.md
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFirebaseMessagingService.kt
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXRideOfferNotification.kt
+- scripts/repair_fvm_kernel_cache.ps1
+- scripts/run_hotfix_10_40_2_ride_call_notification.ps1
+- scripts/validate_hotfix_10_40_2.py
+- scripts/verify_hotfix_10_40_2.ps1
+
+ALTERADOS
+- apps/driver_app/android/app/build.gradle.kts
+- apps/driver_app/android/app/src/main/AndroidManifest.xml
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/MainActivity.kt
+- apps/driver_app/lib/app.dart
+- apps/driver_app/lib/controllers/driver_controller.dart
+- apps/driver_app/lib/services/notification_service.dart
+- apps/driver_app/pubspec.yaml
+- supabase/functions/_shared/push.ts
+- supabase/functions/request_ride/index.ts
+
+REMOVER SE EXISTIREM
+- apps/driver_app/android/app/src/main/kotlin/com/example/uber_driver_app/
+- apps/driver_app/android/app/src/main/kotlin/io/ridex/uber_driver_app/
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/ridexdriver/

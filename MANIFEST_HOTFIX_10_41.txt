@@ -1,0 +1,30 @@
+Rider X — Hotfix / Etapa 10.41
+
+ARQUIVOS DE PRODUTO ALTERADOS
+- apps/driver_app/pubspec.yaml
+- apps/driver_app/lib/services/driver_service.dart
+- apps/driver_app/lib/controllers/driver_controller.dart
+- apps/driver_app/lib/views/home/driver_operation_page.dart
+- apps/admin_panel/package.json
+- apps/admin_panel/src/services/adminService.ts
+- apps/admin_panel/src/services/driverService.ts
+- supabase/migrations/039_stage10_41_security_hardening_compatibility.sql
+
+ARQUIVOS DE ENTREGA E VALIDAÇÃO
+- .gitignore
+- .github/workflows/riderx-security-regression.yml
+- scripts/verify_hotfix_10_41_security.py
+- scripts/deploy_hotfix_10_41_security.ps1
+- supabase/snippets/039_security_hardening_post_deploy_checks.sql
+- artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256
+- artifacts/validation/HOTFIX_10_41_VALIDATION_RESULT.txt
+- CHANGES_HOTFIX_10_41.patch
+- README_HOTFIX_ETAPA_10_41_SECURITY_HARDENING.md
+- HOTFIX_10_41_APPLIED.txt
+
+ORDEM OBRIGATÓRIA
+1. Fazer backup do banco Supabase.
+2. Publicar a migration 039.
+3. Executar os checks pós-deploy.
+4. Publicar Admin e Driver App.
+5. Testar os fluxos do checklist de regressão.

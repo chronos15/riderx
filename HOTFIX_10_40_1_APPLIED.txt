@@ -1,0 +1,3 @@
+RiderX Hotfix 10.40.1 aplicado em 2026-07-27.
+Corrige card de chamada cortado, superfície preta do Mapbox e fallback para janela Android compacta.
+App Motorista: 1.0.17+33.

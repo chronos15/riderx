@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+    <style name="NormalTheme" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+
+    <!-- Alias usado pelo Manifest antes do tema explícito ser aplicado no onCreate. -->
+    <style name="RiderXNavigationTheme" parent="RiderXNavigationThemeLight" />
+
+    <!-- Temas explícitos: não dependem do modo escuro do aparelho. -->
+    <style name="RiderXNavigationThemeLight" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">#FFFFFFFF</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">#FFFFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="colorPrimary">#3568F4</item>
+        <item name="colorPrimaryVariant">#2554D7</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#FFFFFFFF</item>
+        <item name="colorOnSurface">#111827</item>
+        <item name="android:colorAccent">#3568F4</item>
+    </style>
+
+    <style name="RiderXNavigationThemeDark" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">#FF111318</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">#FF1A1D22</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="colorPrimary">#5B82FF</item>
+        <item name="colorPrimaryVariant">#3568F4</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#FF1A1D22</item>
+        <item name="colorOnSurface">#FFFFFFFF</item>
+        <item name="android:colorAccent">#5B82FF</item>
+    </style>
+
+    <style name="RiderXNativeManeuverIconStyle" parent="MapboxStyleTurnIconManeuver">
+        <item name="maneuverTurnIconColor">#FFFFFFFF</item>
+        <item name="maneuverTurnIconShadowColor">#55304A9B</item>
+    </style>
+
+    <style name="RiderXNativeManeuverStyle" parent="MapboxStyleManeuverView">
+        <item name="maneuverViewBackgroundColor">@color/riderx_nav_maneuver</item>
+        <item name="subManeuverViewBackgroundColor">@color/riderx_nav_maneuver_secondary</item>
+        <item name="upcomingManeuverViewBackgroundColor">@color/riderx_nav_maneuver_secondary</item>
+        <item name="maneuverViewIconStyle">@style/RiderXNativeManeuverIconStyle</item>
+        <item name="laneGuidanceManeuverIconStyle">@style/RiderXNativeManeuverIconStyle</item>
+    </style>
+
+    <style name="RiderXNativeTripProgressStyle" parent="MapboxStyleTripProgressView">
+        <item name="tripProgressTextColor">?attr/colorOnSurface</item>
+        <item name="tripProgressViewBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

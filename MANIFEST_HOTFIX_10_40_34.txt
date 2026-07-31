@@ -1,0 +1,37 @@
+RiderX Hotfix 10.40.34 — Client Map Fluidity
+Base: RiderX Hotfix 10.40.33
+Escopo: somente client_app Android/Flutter e artefatos de validação
+
+ARQUIVOS DE PRODUTO
+[A] apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientDriverMotionSmoother.kt
+[M] apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientRideMap.kt
+[M] apps/client_app/lib/controllers/ride_controller.dart
+[M] apps/client_app/lib/views/home/client_home_page.dart
+[M] apps/client_app/lib/widgets/native_driver_tracking_map.dart
+
+VALIDAÇÃO E DOCUMENTAÇÃO
+[A] artifacts/validation/hotfix_10_40_34/RiderXClientDriverMotionSmootherVerification.kt
+[A] artifacts/validation/hotfix_10_40_34/android_compile_debug_kotlin.log
+[A] artifacts/validation/hotfix_10_40_34/flutter_analyze.log
+[A] artifacts/validation/hotfix_10_40_34/kotlin_android_source_parser_summary.log
+[A] artifacts/validation/hotfix_10_40_34/kotlin_motion_compile.log
+[A] artifacts/validation/hotfix_10_40_34/kotlin_motion_scenarios.log
+[A] artifacts/validation/hotfix_10_40_34/static_verification.log
+[A] artifacts/validation/hotfix_10_40_34/previous_hotfix_10_40_31.log
+[A] artifacts/validation/hotfix_10_40_34/previous_hotfix_10_40_32.log
+[A] artifacts/validation/hotfix_10_40_34/previous_hotfix_10_40_33.log
+[A] docs/HOTFIX_10_40_34_CLIENT_MAP_FLUIDITY.md
+[A] scripts/verify_hotfix_10_40_34.py
+[A] CHANGES_HOTFIX_10_40_34.patch (incluído no ZIP; não referencia a si próprio)
+
+NÃO ALTERADO
+- apps/driver_app
+- supabase/migrations, RPCs e Edge Functions
+- pagamentos
+- fluxo/status da corrida
+- UI visual do client_app
+
+DEPLOY
+- Não executar supabase db push.
+- Não publicar Edge Functions.
+- Recompilar somente apps/client_app.

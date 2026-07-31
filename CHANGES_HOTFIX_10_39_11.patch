@@ -1,0 +1,544 @@
+diff --git a/HOTFIX_10_39_11_APPLIED.txt b/HOTFIX_10_39_11_APPLIED.txt
+new file mode 100644
+index 0000000..1818ead
+--- /dev/null
++++ b/HOTFIX_10_39_11_APPLIED.txt
+@@ -0,0 +1,10 @@
++RiderX Hotfix 10.39.11 aplicado.
++
++Correções:
++- cards da navegação respeitam o tema claro;
++- camadas verdes de tráfego/congestionamento ocultadas;
++- somente a polyline RiderX permanece como linha de rota;
++- mesma regra aplicada ao mapa Flutter e à Activity nativa Mapbox.
++
++Versão driver_app: 1.0.14+29
++Base: Hotfix 10.39.10
+diff --git a/README_HOTFIX_ETAPA_10_39_11_TEMA_CLARO_SEM_LINHAS_VERDES.md b/README_HOTFIX_ETAPA_10_39_11_TEMA_CLARO_SEM_LINHAS_VERDES.md
+new file mode 100644
+index 0000000..7d6dc5a
+--- /dev/null
++++ b/README_HOTFIX_ETAPA_10_39_11_TEMA_CLARO_SEM_LINHAS_VERDES.md
+@@ -0,0 +1,68 @@
++# RiderX — Hotfix 10.39.11
++
++## Correções
++
++### Tema claro da navegação
++
++Os componentes que ainda usavam superfícies escuras fixas foram alterados para usar a paleta real do tema:
++
++- painel de velocidade;
++- botões laterais NAV/TOP, 2D/3D, recentralização, som e menu;
++- dica de rota alternativa;
++- card de ETA e distância.
++
++No tema claro, esses elementos agora usam fundo branco, borda leve, texto preto e sombra suave. No tema escuro, a aparência anterior foi preservada.
++
++### Linhas verdes nas ruas
++
++O estilo `navigation-day-v1` pode carregar camadas de tráfego/congestionamento próprias. Essas linhas não eram a polyline criada pelo RiderX.
++
++Agora, após cada carregamento do estilo Flutter, o app identifica e oculta camadas lineares relacionadas a:
++
++- `traffic`;
++- `congestion`;
++- `road-speed`.
++
++As camadas `riderx-*` nunca são ocultadas. Portanto, a linha visível da navegação continua sendo a polyline azul principal e, quando existirem, as alternativas cinzas.
++
++Na Activity Android nativa, `MapboxRouteLineView.hideTraffic(style)` é aplicado na inicialização e novamente depois de cada renderização de rota. As camadas de tráfego do estilo também são desativadas.
++
++## Arquivos alterados
++
++- `apps/driver_app/lib/views/home/driver_operation_page.dart`
++- `apps/driver_app/lib/widgets/mapbox_app_map_view.dart`
++- `apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt`
++- `apps/driver_app/pubspec.yaml`
++
++## Validar
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\verify_hotfix_10_39_11.ps1
++```
++
++## Executar
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\run_hotfix_10_39_11_navigation.ps1 `
++  -Action run
++```
++
++## Gerar APK
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\run_hotfix_10_39_11_navigation.ps1 `
++  -Action apk
++```
++
++## Teste visual
++
++1. Ative o tema claro no app do motorista.
++2. Abra uma corrida aceita ou em andamento.
++3. Confirme que os cards laterais e o card de ETA estão claros.
++4. Confirme que não existem linhas verdes paralelas sobre as ruas.
++5. Confirme que a polyline principal azul continua visível.
++6. Troque para o tema escuro e confirme que os cards voltam à paleta escura.
++7. Abra a navegação Mapbox nativa e confirme que a rota não usa segmentos verdes de congestionamento.
+diff --git a/RELATORIO_VALIDACAO_MAPBOX_HOTFIX_10_39_11.md b/RELATORIO_VALIDACAO_MAPBOX_HOTFIX_10_39_11.md
+new file mode 100644
+index 0000000..79af175
+--- /dev/null
++++ b/RELATORIO_VALIDACAO_MAPBOX_HOTFIX_10_39_11.md
+@@ -0,0 +1,28 @@
++# Relatório de validação — Hotfix 10.39.11
++
++## Causa identificada
++
++Dois grupos de componentes da navegação Flutter possuíam cores escuras literais, por exemplo `0xEC161A20` e `0xFF171A1F`. Como essas cores não consultavam `Theme.of(context).brightness`, o tema claro continuava exibindo cards escuros.
++
++A linha verde não era criada pelo gerenciador de polyline do RiderX. Ela vinha das camadas de tráfego/congestionamento do estilo de navegação ou da camada de tráfego da route line nativa.
++
++## Correção implementada
++
++- superfícies e textos dos cards agora são calculados por tema;
++- as camadas lineares de tráfego do estilo Flutter são ocultadas após `onStyleLoaded`;
++- camadas com prefixo `riderx-` são preservadas;
++- o Navigation SDK nativo usa `hideTraffic(style)` na inicialização e após o desenho;
++- a versão do motorista foi incrementada para `1.0.14+29`.
++
++## Validação estrutural
++
++- `git diff --check`: aprovado;
++- marcadores de tema claro: presentes;
++- ocultação Flutter por `visibility = none`: presente;
++- ocultação nativa por `hideTraffic(style)`: presente em dois pontos;
++- polyline RiderX azul: preservada;
++- alternativas cinzas: preservadas.
++
++## Limitação do ambiente
++
++O ambiente de empacotamento não possui Flutter SDK nem Android SDK configurados. Por isso, a compilação final e o teste em dispositivo devem ser executados pelo script incluído no projeto.
+diff --git a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
+index 31129ec..10b7a59 100644
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
+@@ -26,6 +26,7 @@ import com.mapbox.api.directions.v5.DirectionsCriteria
+ import com.mapbox.api.directions.v5.models.Bearing
+ import com.mapbox.api.directions.v5.models.RouteOptions
+ import com.mapbox.bindgen.Expected
++import com.mapbox.bindgen.Value
+ import com.mapbox.common.location.Location
+ import com.mapbox.geojson.Point
+ import com.mapbox.maps.CameraOptions
+@@ -663,6 +664,20 @@ class RiderXNavigationActivity : AppCompatActivity() {
+         ) { style ->
+             buildings3DController.bind(style, enabled = is3D)
+             routeLineView.initializeLayers(style)
++            // O SDK cria uma camada adicional para congestionamento sobre a rota.
++            // O RiderX usa apenas a polyline principal azul, sem segmentos verdes,
++            // amarelos ou vermelhos misturados na rua.
++            routeLineView.hideTraffic(style)
++            style.styleLayers
++                .map { it.id }
++                .filter { layerId ->
++                    layerId.contains("traffic", ignoreCase = true) ||
++                        layerId.contains("congestion", ignoreCase = true) ||
++                        layerId.contains("road-speed", ignoreCase = true)
++                }
++                .forEach { layerId ->
++                    style.setStyleLayerProperty(layerId, "visibility", Value("none"))
++                }
+             mapStyleReady = true
+ 
+             // Mostra a câmera correta desde o primeiro frame útil. Antes, o
+@@ -917,6 +932,7 @@ class RiderXNavigationActivity : AppCompatActivity() {
+                     // A fonte e as camadas existentes são atualizadas em uma única
+                     // operação; a linha anterior não é limpa antes do novo desenho.
+                     routeLineView.renderRouteDrawData(style, drawData)
++                    routeLineView.hideTraffic(style)
+                     renderedRouteSignature = signature
+                 }
+             } finally {
+diff --git a/apps/driver_app/lib/views/home/driver_operation_page.dart b/apps/driver_app/lib/views/home/driver_operation_page.dart
+index 42dbf3a..0931d31 100644
+--- a/apps/driver_app/lib/views/home/driver_operation_page.dart
++++ b/apps/driver_app/lib/views/home/driver_operation_page.dart
+@@ -2873,18 +2873,22 @@ class _NavigationSpeedPanel extends StatelessWidget {
+ 
+   @override
+   Widget build(BuildContext context) {
++    final isDark = AppTheme.isDark(context);
+     final current = math.max(0, (controller.currentSpeedMps ?? 0) * 3.6).round();
+     final limit = controller.currentSpeedLimitKph?.round();
+     final speeding = limit != null && current > limit + 3;
++    final foreground = isDark ? Colors.white : AppTheme.ink;
++    final muted = isDark ? Colors.white.withOpacity(.65) : AppTheme.textMuted;
+     return Container(
+       width: 82,
+       padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+       decoration: BoxDecoration(
+-        color: const Color(0xEC161A20),
++        color: isDark ? const Color(0xEC161A20) : const Color(0xF7FFFFFF),
+         borderRadius: BorderRadius.circular(22),
++        border: Border.all(color: AppTheme.borderColor(context)),
+         boxShadow: [
+           BoxShadow(
+-            color: Colors.black.withOpacity(.24),
++            color: Colors.black.withOpacity(isDark ? .24 : .10),
+             blurRadius: 18,
+             offset: const Offset(0, 8),
+           ),
+@@ -2929,7 +2933,7 @@ class _NavigationSpeedPanel extends StatelessWidget {
+           Text(
+             '$current',
+             style: TextStyle(
+-              color: speeding ? const Color(0xFFFF5A5F) : Colors.white,
++              color: speeding ? const Color(0xFFFF5A5F) : foreground,
+               fontSize: 26,
+               height: 1,
+               fontWeight: FontWeight.w500,
+@@ -2939,7 +2943,7 @@ class _NavigationSpeedPanel extends StatelessWidget {
+           Text(
+             'velocidade',
+             style: TextStyle(
+-              color: Colors.white.withOpacity(.65),
++              color: muted,
+               fontSize: 9.5,
+               fontWeight: FontWeight.w300,
+             ),
+@@ -3029,13 +3033,19 @@ class _NavigationActionButton extends StatelessWidget {
+ 
+   @override
+   Widget build(BuildContext context) {
++    final isDark = AppTheme.isDark(context);
++    final foreground = isDark ? Colors.white : AppTheme.ink;
+     return Tooltip(
+       message: tooltip,
+       child: Material(
+-        color: const Color(0xEC161A20),
++        color: isDark ? const Color(0xEC161A20) : const Color(0xF7FFFFFF),
+         borderRadius: BorderRadius.circular(18),
+         elevation: 5,
+-        shadowColor: Colors.black.withOpacity(.25),
++        shadowColor: Colors.black.withOpacity(isDark ? .25 : .10),
++        shape: RoundedRectangleBorder(
++          borderRadius: BorderRadius.circular(18),
++          side: BorderSide(color: AppTheme.borderColor(context)),
++        ),
+         child: InkWell(
+           onTap: onTap,
+           borderRadius: BorderRadius.circular(18),
+@@ -3046,13 +3056,13 @@ class _NavigationActionButton extends StatelessWidget {
+               child: label != null
+                   ? Text(
+                       label!,
+-                      style: const TextStyle(
+-                        color: Colors.white,
++                      style: TextStyle(
++                        color: foreground,
+                         fontSize: 17,
+                         fontWeight: FontWeight.w600,
+                       ),
+                     )
+-                  : Icon(icon, color: Colors.white, size: 27),
++                  : Icon(icon, color: foreground, size: 27),
+             ),
+           ),
+         ),
+@@ -3066,32 +3076,35 @@ class _AlternativeRouteHint extends StatelessWidget {
+ 
+   @override
+   Widget build(BuildContext context) {
++    final isDark = AppTheme.isDark(context);
++    final foreground = isDark ? Colors.white : AppTheme.ink;
+     return IgnorePointer(
+       child: Container(
+         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+         decoration: BoxDecoration(
+-          color: const Color(0xE6161A20),
++          color: isDark ? const Color(0xE6161A20) : const Color(0xF7FFFFFF),
+           borderRadius: BorderRadius.circular(16),
++          border: Border.all(color: AppTheme.borderColor(context)),
+           boxShadow: [
+             BoxShadow(
+-              color: Colors.black.withOpacity(.18),
++              color: Colors.black.withOpacity(isDark ? .18 : .08),
+               blurRadius: 14,
+               offset: const Offset(0, 7),
+             ),
+           ],
+         ),
+-        child: const Row(
++        child: Row(
+           mainAxisSize: MainAxisSize.min,
+           children: [
+-            Icon(Icons.touch_app_rounded, color: Colors.white, size: 18),
+-            SizedBox(width: 8),
++            Icon(Icons.touch_app_rounded, color: foreground, size: 18),
++            const SizedBox(width: 8),
+             Flexible(
+               child: Text(
+                 'Toque numa rota cinza para torná-la principal',
+                 maxLines: 1,
+                 overflow: TextOverflow.ellipsis,
+                 style: TextStyle(
+-                  color: Colors.white,
++                  color: foreground,
+                   fontSize: 11.5,
+                   fontWeight: FontWeight.w300,
+                 ),
+@@ -3122,12 +3135,23 @@ class _NavigationEtaPanel extends StatelessWidget {
+         '${distance.toStringAsFixed(1).replaceAll('.', ',')} km',
+     ].join(' • ');
+     final routeCount = controller.activeRouteOptions.length;
++    final isDark = AppTheme.isDark(context);
++    final foreground = isDark ? Colors.white : AppTheme.ink;
++    final muted = isDark ? const Color(0xFFB4BDCC) : AppTheme.textMuted;
+ 
+     return Container(
+       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+       decoration: BoxDecoration(
+-        color: const Color(0xFF171A1F),
++        color: isDark ? const Color(0xFF171A1F) : Colors.white,
+         borderRadius: BorderRadius.circular(20),
++        border: Border.all(color: AppTheme.borderColor(context)),
++        boxShadow: [
++          BoxShadow(
++            color: Colors.black.withOpacity(isDark ? .16 : .06),
++            blurRadius: 14,
++            offset: const Offset(0, 6),
++          ),
++        ],
+       ),
+       child: Row(
+         children: [
+@@ -3135,10 +3159,14 @@ class _NavigationEtaPanel extends StatelessWidget {
+             width: 48,
+             height: 48,
+             decoration: BoxDecoration(
+-              border: Border.all(color: const Color(0xFF3B4350)),
++              border: Border.all(
++                color: isDark
++                    ? const Color(0xFF3B4350)
++                    : AppTheme.borderColor(context),
++              ),
+               borderRadius: BorderRadius.circular(14),
+             ),
+-            child: const Icon(Icons.route_rounded, color: Colors.white),
++            child: Icon(Icons.route_rounded, color: foreground),
+           ),
+           const SizedBox(width: 12),
+           Expanded(
+@@ -3147,8 +3175,8 @@ class _NavigationEtaPanel extends StatelessWidget {
+               children: [
+                 Text(
+                   arrivalLabel,
+-                  style: const TextStyle(
+-                    color: Colors.white,
++                  style: TextStyle(
++                    color: foreground,
+                     fontSize: 21,
+                     height: 1.1,
+                     fontWeight: FontWeight.w500,
+@@ -3157,8 +3185,8 @@ class _NavigationEtaPanel extends StatelessWidget {
+                 const SizedBox(height: 3),
+                 Text(
+                   detail.isEmpty ? 'Atualizando rota' : detail,
+-                  style: const TextStyle(
+-                    color: Color(0xFFB4BDCC),
++                  style: TextStyle(
++                    color: muted,
+                     fontSize: 13,
+                     fontWeight: FontWeight.w300,
+                   ),
+@@ -3184,7 +3212,7 @@ class _NavigationEtaPanel extends StatelessWidget {
+               tooltip: 'Abrir navegação externa',
+               onPressed: () =>
+                   _showExternalNavigationPicker(context, controller),
+-              icon: const Icon(Icons.open_in_new_rounded, color: Colors.white),
++              icon: Icon(Icons.open_in_new_rounded, color: foreground),
+             ),
+           ),
+         ],
+diff --git a/apps/driver_app/lib/widgets/mapbox_app_map_view.dart b/apps/driver_app/lib/widgets/mapbox_app_map_view.dart
+index 893774b..609211a 100644
+--- a/apps/driver_app/lib/widgets/mapbox_app_map_view.dart
++++ b/apps/driver_app/lib/widgets/mapbox_app_map_view.dart
+@@ -333,6 +333,7 @@ class _MapboxAppMapViewState extends State<MapboxAppMapView>
+     _routeManagerGeneration = 0;
+     _renderedRouteSignature = null;
+     _routeBelowLayerId = await _firstSymbolLayerId(map);
++    await _hideNavigationTrafficLayers(map);
+     _endpointManager = await map.annotations.createCircleAnnotationManager(
+       id: 'riderx-endpoints',
+     );
+@@ -360,6 +361,43 @@ class _MapboxAppMapViewState extends State<MapboxAppMapView>
+     }
+   }
+ 
++  Future<void> _hideNavigationTrafficLayers(mb.MapboxMap map) async {
++    if (!widget.useNavigationStyle) return;
++
++    try {
++      final styleJson = jsonDecode(await map.style.getStyleJSON());
++      if (styleJson is! Map || styleJson['layers'] is! List) return;
++
++      for (final rawLayer in styleJson['layers'] as List) {
++        if (rawLayer is! Map) continue;
++        final id = rawLayer['id']?.toString();
++        if (id == null || id.isEmpty || id.startsWith('riderx-')) continue;
++
++        final type = rawLayer['type']?.toString().toLowerCase() ?? '';
++        if (type != 'line') continue;
++
++        final sourceLayer =
++            rawLayer['source-layer']?.toString().toLowerCase() ?? '';
++        final metadata = rawLayer['metadata'];
++        final searchable = <String>[
++          id.toLowerCase(),
++          sourceLayer,
++          if (metadata != null) jsonEncode(metadata).toLowerCase(),
++        ].join(' ');
++
++        final isTrafficLayer = searchable.contains('traffic') ||
++            searchable.contains('congestion') ||
++            searchable.contains('road-speed');
++        if (!isTrafficLayer) continue;
++
++        await map.style.setStyleLayerProperty(id, 'visibility', 'none');
++      }
++    } catch (_) {
++      // Estilos customizados podem omitir metadados de tráfego. A polyline
++      // RiderX continua sendo renderizada normalmente nesses estilos.
++    }
++  }
++
+   Future<String?> _firstSymbolLayerId(mb.MapboxMap map) async {
+     try {
+       final styleJson = jsonDecode(await map.style.getStyleJSON());
+diff --git a/apps/driver_app/pubspec.yaml b/apps/driver_app/pubspec.yaml
+index b6fc698..408683d 100644
+--- a/apps/driver_app/pubspec.yaml
++++ b/apps/driver_app/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: uber_driver_app
+ description: Rider X com mapas, rotas e navegacao interna baseados em Mapbox.
+ publish_to: 'none'
+-version: 1.0.13+28
++version: 1.0.14+29
+ 
+ environment:
+   sdk: '>=3.6.0 <4.0.0'
+diff --git a/scripts/run_hotfix_10_39_11_navigation.ps1 b/scripts/run_hotfix_10_39_11_navigation.ps1
+new file mode 100644
+index 0000000..97e4cdb
+--- /dev/null
++++ b/scripts/run_hotfix_10_39_11_navigation.ps1
+@@ -0,0 +1,48 @@
++param(
++  [ValidateSet('verify', 'analyze', 'run', 'apk')]
++  [string]$Action = 'run'
++)
++
++$ErrorActionPreference = 'Stop'
++$Root = Split-Path -Parent $PSScriptRoot
++$DriverApp = Join-Path $Root 'apps\driver_app'
++$Verifier = Join-Path $PSScriptRoot 'verify_hotfix_10_39_11.ps1'
++
++if (-not (Test-Path -LiteralPath $DriverApp -PathType Container)) {
++  throw "App motorista não encontrado em: ${DriverApp}"
++}
++
++& $Verifier -Root $Root
++if ($LASTEXITCODE -ne 0) {
++  throw "A validação estrutural falhou com código ${LASTEXITCODE}."
++}
++
++if ($Action -eq 'verify') {
++  exit 0
++}
++
++Push-Location $DriverApp
++try {
++  flutter clean
++  if ($LASTEXITCODE -ne 0) {
++    throw "flutter clean falhou em ${DriverApp}."
++  }
++
++  flutter pub get
++  if ($LASTEXITCODE -ne 0) {
++    throw "flutter pub get falhou em ${DriverApp}."
++  }
++
++  switch ($Action) {
++    'analyze' { flutter analyze }
++    'apk'     { flutter build apk --release }
++    default   { flutter run }
++  }
++
++  if ($LASTEXITCODE -ne 0) {
++    throw "Flutter falhou em ${DriverApp} durante a ação '${Action}'."
++  }
++}
++finally {
++  Pop-Location
++}
+diff --git a/scripts/verify_hotfix_10_39_11.ps1 b/scripts/verify_hotfix_10_39_11.ps1
+new file mode 100644
+index 0000000..18a2ef9
+--- /dev/null
++++ b/scripts/verify_hotfix_10_39_11.ps1
+@@ -0,0 +1,49 @@
++param(
++  [string]$Root = (Split-Path -Parent $PSScriptRoot)
++)
++
++$ErrorActionPreference = 'Stop'
++
++function Assert-FileContains {
++  param(
++    [Parameter(Mandatory = $true)][string]$Path,
++    [Parameter(Mandatory = $true)][string]$Pattern,
++    [Parameter(Mandatory = $true)][string]$Description
++  )
++
++  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
++    throw "Arquivo ausente: ${Path}"
++  }
++
++  $content = Get-Content -Raw -LiteralPath $Path
++  if ($content -notmatch $Pattern) {
++    throw "Falhou: ${Description} (${Path})"
++  }
++
++  Write-Host "[OK] ${Description}" -ForegroundColor Green
++}
++
++$driver = Join-Path $Root 'apps/driver_app'
++$operation = Join-Path $driver 'lib/views/home/driver_operation_page.dart'
++$mapView = Join-Path $driver 'lib/widgets/mapbox_app_map_view.dart'
++$nativeNavigation = Join-Path $driver 'android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt'
++$pubspec = Join-Path $driver 'pubspec.yaml'
++$marker = Join-Path $Root 'HOTFIX_10_39_11_APPLIED.txt'
++
++Assert-FileContains $marker 'Hotfix 10\.39\.11' 'Marcador do Hotfix 10.39.11'
++Assert-FileContains $pubspec 'version:\s*1\.0\.14\+29' 'Versão do app motorista incrementada'
++Assert-FileContains $operation 'color:\s*isDark\s*\?\s*const Color\(0xEC161A20\)\s*:\s*const Color\(0xF7FFFFFF\)' 'Painel de velocidade respeita tema claro'
++Assert-FileContains $operation 'final foreground = isDark \? Colors\.white : AppTheme\.ink' 'Controles usam contraste por tema'
++Assert-FileContains $operation 'color:\s*isDark\s*\?\s*const Color\(0xFF171A1F\)\s*:\s*Colors\.white' 'Card de ETA fica claro no tema claro'
++Assert-FileContains $operation 'side:\s*BorderSide\(color:\s*AppTheme\.borderColor\(context\)\)' 'Botões laterais recebem borda temática'
++Assert-FileContains $mapView '_hideNavigationTrafficLayers\(map\)' 'Camadas de tráfego são ocultadas após carregar o estilo'
++Assert-FileContains $mapView "setStyleLayerProperty\(id, 'visibility', 'none'\)" 'Visibilidade das linhas verdes é desativada'
++Assert-FileContains $mapView "id\.startsWith\('riderx-'\)" 'Camadas próprias do RiderX são preservadas'
++Assert-FileContains $mapView "lineColor:\s*0xFF2679FF" 'Polyline azul principal permanece ativa'
++Assert-FileContains $nativeNavigation 'routeLineView\.hideTraffic\(style\)' 'Tráfego da route line nativa é ocultado'
++Assert-FileContains $nativeNavigation 'style\.styleLayers' 'Camadas de tráfego do estilo nativo são examinadas'
++Assert-FileContains $nativeNavigation 'Value\("none"\)' 'Camadas nativas identificadas são escondidas'
++
++Write-Host ''
++Write-Host 'Hotfix 10.39.11 validado estruturalmente.' -ForegroundColor Cyan
++Write-Host 'Execute também flutter analyze e o teste em dispositivo.' -ForegroundColor Yellow

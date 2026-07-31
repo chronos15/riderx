@@ -1,0 +1,43 @@
+RiderX — Manifesto da Etapa 10.40
+Data: 2026-07-27
+Base: Hotfix 10.39.13
+
+Arquivos alterados/adicionados/removidos:
+A	.editorconfig
+A	.github/workflows/ci.yml
+A	.gitignore
+A	CHECKLIST_PILOTO_ETAPA_10_40.md
+A	FILES_TO_DELETE_ETAPA_10_40.txt
+A	HOTFIX_10_40_APPLIED.txt
+A	MANIFEST_ETAPA_10_40.txt
+A	README_ETAPA_10_40_ESTABILIZACAO_PILOTO.md
+M	apps/admin_panel/.env.example
+M	apps/admin_panel/package.json
+M	apps/client_app/.env.example
+M	apps/client_app/analysis_options.yaml
+M	apps/client_app/android/app/build.gradle.kts
+A	apps/client_app/android/key.properties.example
+M	apps/client_app/lib/main.dart
+A	apps/client_app/lib/widgets/bootstrap_error_app.dart
+M	apps/client_app/pubspec.yaml
+M	apps/client_app/test/widget_test.dart
+M	apps/driver_app/.env.example
+M	apps/driver_app/analysis_options.yaml
+M	apps/driver_app/android/app/build.gradle.kts
+A	apps/driver_app/android/app/proguard-rules.pro
+M	apps/driver_app/android/app/src/main/AndroidManifest.xml
+R100	apps/driver_app/android/app/src/main/kotlin/com/example/uber_driver_app/MainActivity.kt	apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/MainActivity.kt
+D	apps/driver_app/android/app/src/main/kotlin/io/ridex/uber_driver_app/MainActivity.kt
+A	apps/driver_app/android/key.properties.example
+M	apps/driver_app/lib/main.dart
+A	apps/driver_app/lib/widgets/bootstrap_error_app.dart
+M	apps/driver_app/pubspec.yaml
+M	apps/driver_app/test/widget_test.dart
+A	scripts/build_release_stage_10_40.ps1
+A	scripts/generate_lockfiles_stage_10_40.ps1
+A	scripts/validate_stage_10_40.py
+A	scripts/verify_stage_10_40.ps1
+A	scripts/verify_stage_10_40.sh
+A	supabase/config.toml
+M	supabase/functions/request_ride/index.ts
+A	supabase/migrations/033_stage10_40_stability_pilot.sql

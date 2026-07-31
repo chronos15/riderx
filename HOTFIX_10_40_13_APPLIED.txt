@@ -1,0 +1,5 @@
+RiderX Hotfix 10.40.13
+- Polyline nativa posicionada abaixo do Location Component/puck.
+- Bolinha de origem abaixo do puck e acima da rota.
+- Fallback Flutter ancora a rota em mapbox-location-indicator-layer.
+- Driver 1.0.29+45.

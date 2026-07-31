@@ -1,0 +1,217 @@
+--- flutter_ui_10_8/supabase/functions/create_payment_checkout/index.ts	2026-07-23 20:18:50.000000000 +0000
++++ flutter_ui_hotfix_10_9_complete/supabase/functions/create_payment_checkout/index.ts	2026-07-23 20:42:23.072769885 +0000
+@@ -3,6 +3,7 @@
+ import { assertUser, createAdminClient, json } from "../_shared/client.ts";
+ import {
+   mapMercadoPagoStatus,
++  MercadoPagoApiError,
+   mercadoPagoConfig,
+   mercadoPagoErrorMessage,
+   mercadoPagoRequest,
+@@ -32,6 +33,7 @@
+ 
+ type MercadoPagoCustomer = {
+   id: string;
++  email?: string;
+   cards?: MercadoPagoCard[];
+ };
+ 
+@@ -55,6 +57,8 @@
+   amount: number;
+ };
+ 
++const PAYMENT_BACKEND_VERSION = "10.9";
++
+ const transactionFields = [
+   "id",
+   "ride_id",
+@@ -144,6 +148,14 @@
+   return email;
+ }
+ 
++function stableNumericHash(value: string) {
++  let hash = 0;
++  for (const character of value) {
++    hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
++  }
++  return hash;
++}
++
+ function customerEmail(user: { id: string; email?: string | null }) {
+   const { environment } = mercadoPagoConfig();
+   if (environment === "production") {
+@@ -152,11 +164,22 @@
+ 
+   // A API de clientes/cartões salvos exige um comprador test_payer exclusivo.
+   // O hash mantém o vínculo determinístico sem expor dados pessoais do usuário.
+-  let hash = 0;
+-  for (const character of user.id) {
+-    hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+-  }
+-  return `test_payer_${(hash % 999999999) + 1}@testuser.com`;
++  return `test_payer_${(stableNumericHash(user.id) % 999999999) + 1}@testuser.com`;
++}
++
++function normalizedEmail(value: unknown) {
++  return String(value ?? "").trim().toLowerCase();
++}
++
++function customerIdempotencyKey(
++  userId: string,
++  environment: string,
++  email: string,
++) {
++  // Inclui ambiente e identidade para não reaproveitar a criação incompatível
++  // feita pelo Hotfix 10.7 com test@testuser.com.
++  const compactUser = userId.replace(/[^a-z0-9]/gi, "").slice(0, 16);
++  return `customer-${environment.slice(0, 4)}-${compactUser}-${stableNumericHash(email)}`;
+ }
+ 
+ function safeCard(card: MercadoPagoCard) {
+@@ -477,6 +500,7 @@
+   const providerScope = environment === "production"
+     ? "mercado_pago_production"
+     : "mercado_pago_sandbox_v2";
++  const email = customerEmail(user);
+   const local = await admin
+     .from("payment_provider_customers")
+     .select("provider,provider_customer_id")
+@@ -485,22 +509,40 @@
+   if (local.error) throw local.error;
+   const legacyProductionCustomer = environment === "production" &&
+     local.data?.provider === "mercado_pago";
++
++  // Não confia apenas no vínculo local. O Hotfix 10.7 pode ter criado o
++  // cliente de carteira com o e-mail reservado para pagamentos novos.
+   if (
+     local.data?.provider_customer_id &&
+     (local.data.provider === providerScope || legacyProductionCustomer)
+   ) {
+-    return String(local.data.provider_customer_id);
++    try {
++      const existing = await mercadoPagoRequest<MercadoPagoCustomer>(
++        `/v1/customers/${
++          encodeURIComponent(String(local.data.provider_customer_id))
++        }`,
++      );
++      if (normalizedEmail(existing.email) === normalizedEmail(email)) {
++        return String(existing.id);
++      }
++    } catch (error) {
++      // Um vínculo removido no provedor deve ser recriado. Outros erros
++      // continuam visíveis para não mascarar credenciais ou indisponibilidade.
++      if (!(error instanceof MercadoPagoApiError) || error.status !== 404) {
++        throw error;
++      }
++    }
+   }
+-  const email = customerEmail(user);
+ 
+-  // Cada usuário do Rider X mantém um cliente próprio no provedor.
+-  let customer: MercadoPagoCustomer | null = null;
+-  if (environment === "production") {
+-    const search = await mercadoPagoRequest<{
+-      results?: MercadoPagoCustomer[];
+-    }>(`/v1/customers/search?email=${encodeURIComponent(email)}`);
+-    customer = search.results?.[0] ?? null;
+-  }
++  // Busca também no sandbox. Isso recupera um cliente correto que tenha sido
++  // criado no provedor antes de o vínculo local ser persistido.
++  const search = await mercadoPagoRequest<{
++    results?: MercadoPagoCustomer[];
++  }>(`/v1/customers/search?email=${encodeURIComponent(email)}`);
++  let customer = search.results?.find(
++    (item) => normalizedEmail(item.email) === normalizedEmail(email),
++  ) ?? null;
++
+   if (!customer) {
+     const name = String(user.user_metadata?.name ?? "").trim().split(/\s+/);
+     customer = await mercadoPagoRequest<MercadoPagoCustomer>(
+@@ -513,9 +555,16 @@
+           last_name: name.join(" ") || undefined,
+         }),
+       },
+-      `customer-${user.id}`,
++      customerIdempotencyKey(user.id, environment, email),
++    );
++  }
++
++  if (normalizedEmail(customer.email) !== normalizedEmail(email)) {
++    throw new Error(
++      "O Mercado Pago devolveu um cliente com identidade diferente da carteira de homologação.",
+     );
+   }
++
+   const saved = await admin
+     .from("payment_provider_customers")
+     .upsert({
+@@ -696,6 +745,11 @@
+     const admin = createAdminClient();
+     const body = await req.json().catch(() => ({})) as JsonMap;
+     const action = String(body.action ?? "").trim().toLowerCase();
++    const { environment } = mercadoPagoConfig();
++    console.info(`[RiderX Payments ${PAYMENT_BACKEND_VERSION}]`, {
++      action: action || "create_payment",
++      environment,
++    });
+ 
+     if (action === "wallet_config") {
+       const paymentConfig = paymentPublicConfig();
+@@ -705,7 +759,12 @@
+           public_key: paymentConfig.publicKey,
+           form_origin: paymentConfig.formOrigin,
+           environment: paymentConfig.environment,
+-          payer_email: payerEmail(user),
++          // A tokenização para SALVAR cartão deve usar a identidade do cliente
++          // da carteira, e não o e-mail reservado para um pagamento novo.
++          payer_email: customerEmail(user),
++          customer_email: customerEmail(user),
++          payment_payer_email: payerEmail(user),
++          backend_version: PAYMENT_BACKEND_VERSION,
+           cards: result.cards,
+         },
+       }, 200, corsHeaders);
+@@ -838,6 +897,8 @@
+           form_origin: paymentConfig.formOrigin,
+           environment: paymentConfig.environment,
+           payer_email: payerEmail(user),
++          customer_email: customerEmail(user),
++          backend_version: PAYMENT_BACKEND_VERSION,
+           amount: target.amount,
+           method: target.method,
+           cards,
+@@ -1013,9 +1074,21 @@
+     }
+   } catch (error) {
+     if (error instanceof Response) return error;
++    const gateway = error instanceof MercadoPagoApiError ? {
++      status: error.status,
++      code: error.code,
++      cause: error.payload.cause ?? [],
++    } : null;
++    console.error(`[RiderX Payments ${PAYMENT_BACKEND_VERSION}]`, {
++      error: error instanceof Error ? error.message : String(error),
++      gateway,
++    });
++    const message = mercadoPagoErrorMessage(error) ||
++      "Erro ao processar o pagamento.";
+     return json({
+-      error: mercadoPagoErrorMessage(error) ||
+-        "Erro ao processar o pagamento.",
++      error: `${message} [backend ${PAYMENT_BACKEND_VERSION}]`,
++      backend_version: PAYMENT_BACKEND_VERSION,
++      gateway_code: gateway?.code ?? null,
+     }, 500, corsHeaders);
+   }
+ });
+--- flutter_ui_10_8/supabase/functions/_shared/mercado_pago.ts	2026-07-23 20:18:50.000000000 +0000
++++ flutter_ui_hotfix_10_9_complete/supabase/functions/_shared/mercado_pago.ts	2026-07-23 20:41:14.108769885 +0000
+@@ -76,7 +76,7 @@
+     normalized.includes("invalid domain user email") ||
+     normalized.includes("invalid email for sandbox")
+   ) {
+-    return "O Mercado Pago recusou o e-mail de homologação. Pagamentos novos usam test@testuser.com; clientes de cartões salvos usam test_payer_<n>@testuser.com. Publique o Hotfix 10.8 e tente novamente.";
++    return "O Mercado Pago recusou a identidade de homologação. Pagamentos novos usam test@testuser.com e a carteira usa test_payer_<n>@testuser.com. Consulte o código da operação e a versão do backend exibidos no erro.";
+   }
+   return error.message;
+ }

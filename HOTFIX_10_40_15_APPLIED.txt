@@ -1,0 +1,6 @@
+RiderX Hotfix 10.40.15 aplicado.
+- Cliente usa PlatformView Mapbox nativa durante a corrida.
+- Puck oficial recebe a localização remota do motorista.
+- TOP view com 2D/3D.
+- Sem recentralização automática.
+- Recentrar somente pelo botão da UI.

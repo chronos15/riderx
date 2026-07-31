@@ -1,0 +1,3824 @@
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/HOTFIX_10_40_32_APPLIED.txt RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/HOTFIX_10_40_32_APPLIED.txt
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/HOTFIX_10_40_32_APPLIED.txt	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/HOTFIX_10_40_32_APPLIED.txt	2026-07-29 14:46:30.647391733 +0000
+@@ -0,0 +1,10 @@
++RiderX Hotfix 10.40.32 aplicado.
++
++- mapa real e polyline viária na chamada;
++- aceite por notificação atômico e idempotente;
++- uma corrida ativa + uma próxima corrida reservada;
++- acompanhamento do cliente B com rota de A, waypoint quadrado e trecho até B;
++- promoção segura após finalização, cancelamento ou confirmação de pagamento físico;
++- fluxo Mapbox oficial do 10.40.31 preservado e sem rastro.
++- notificação persistente do cliente B com ETA/distância enquanto queued;
++- polyline de A recortada a partir da posição atual, sem trecho já percorrido.
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/MANIFEST_HOTFIX_10_40_32.txt RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/MANIFEST_HOTFIX_10_40_32.txt
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/MANIFEST_HOTFIX_10_40_32.txt	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/MANIFEST_HOTFIX_10_40_32.txt	2026-07-29 14:51:33.227405695 +0000
+@@ -0,0 +1,35 @@
++RiderX Hotfix 10.40.32
++======================
++
++Escopo
++- mapa Mapbox real e polyline viaria motorista -> origem -> destino na chamada;
++- aceite nativo por notificacao atomico/idempotente, sem depender de tela/GPS;
++- uma corrida ativa + exatamente uma proxima corrida reservada (queued);
++- cliente B acompanha o trecho restante de A, waypoint quadrado e chegada ate B;
++- promocao de B apos conclusao/cancelamento de A ou confirmacao de pagamento fisico;
++- cancelamento de B sem taxa, sem derrubar A e sem falso evento de promocao;
++- fluxo Mapbox oficial do 10.40.31 preservado, sem rastro.
++
++Supabase
++1. Aplicar: supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql
++2. Publicar Edge Functions:
++   request_ride
++   accept_ride
++   finish_ride
++   cancel_ride
++   confirm_cash_payment
++   confirm_driver_payment
++
++Aplicativos
++- recompilar apps/driver_app;
++- recompilar apps/client_app.
++
++Validacoes executadas no pacote
++- Hotfix 10.40.31: 52 verificacoes estruturais aprovadas;
++- Hotfix 10.40.32: 39 verificacoes estruturais aprovadas;
++- 7 Edge Functions/arquivos TypeScript transpilados sem erro de sintaxe;
++- Kotlin alterado analisado sem erro sintatico (classpath Android/Mapbox nao disponivel no parser isolado);
++- diff sem whitespace invalido.
++
++Limitacao do ambiente de validacao
++- o build Flutter/Gradle completo nao foi concluido neste ambiente: Flutter nao esta instalado e o Gradle Wrapper nao conseguiu baixar a distribuicao por falta de acesso externo.
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientRideMap.kt RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientRideMap.kt
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientRideMap.kt	2026-07-27 18:08:40.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientRideMap.kt	2026-07-29 13:42:14.607213813 +0000
+@@ -115,6 +115,7 @@
+     private var endpointManager: CircleAnnotationManager? = null
+     private var originLayerGeneration = 0
+     private var destinationManager: PointAnnotationManager? = null
++    private var intermediateManager: PointAnnotationManager? = null
+     private var buildings3DController: RiderXClientMap3DBuildingsController? = null
+ 
+     init {
+@@ -144,6 +145,9 @@
+         destinationManager?.let { manager ->
+             runCatching { mapView.annotations.removeAnnotationManager(manager) }
+         }
++        intermediateManager?.let { manager ->
++            runCatching { mapView.annotations.removeAnnotationManager(manager) }
++        }
+         buildings3DController?.detach()
+         buildings3DController = null
+         runCatching { mapView.onDestroy() }
+@@ -517,6 +521,29 @@
+             }
+         }
+ 
++        val intermediate = pointFrom(arguments["intermediateStop"])
++        val previousIntermediate = intermediateManager
++        val nextIntermediate = if (intermediate != null) {
++            mapView.annotations.createPointAnnotationManager().also { manager ->
++                manager.create(
++                    PointAnnotationOptions()
++                        .withPoint(intermediate)
++                        .withIconImage(createIntermediateSquareBitmap(accent))
++                        .withIconAnchor(IconAnchor.CENTER)
++                        .withIconSize(0.74)
++                        .withSymbolSortKey(2001.0),
++                )
++            }
++        } else {
++            null
++        }
++        intermediateManager = nextIntermediate
++        previousIntermediate?.let { old ->
++            mapView.post {
++                if (!disposed) runCatching { mapView.annotations.removeAnnotationManager(old) }
++            }
++        }
++
+         val previousDestination = destinationManager
+         val nextDestination = if (destination != null) {
+             mapView.annotations.createPointAnnotationManager().also { manager ->
+@@ -526,7 +553,7 @@
+                         .withIconImage(createDestinationPinBitmap(accent))
+                         .withIconAnchor(IconAnchor.BOTTOM)
+                         .withIconSize(0.72)
+-                        .withSymbolSortKey(2001.0),
++                        .withSymbolSortKey(2002.0),
+                 )
+             }
+         } else {
+@@ -618,6 +645,25 @@
+         )
+     }
+ 
++    private fun createIntermediateSquareBitmap(color: Int): Bitmap {
++        val density = activity.resources.displayMetrics.density
++        val size = (28 * density).toInt().coerceAtLeast(28)
++        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
++        val canvas = Canvas(bitmap)
++        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++            this.color = Color.WHITE
++            style = Paint.Style.FILL
++        }
++        canvas.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), size * .18f, size * .18f, stroke)
++        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++            this.color = color
++            style = Paint.Style.FILL
++        }
++        val inset = size * .14f
++        canvas.drawRoundRect(inset, inset, size - inset, size - inset, size * .11f, size * .11f, fill)
++        return bitmap
++    }
++
+     private fun createDestinationPinBitmap(color: Int): Bitmap {
+         val density = activity.resources.displayMetrics.density
+         val width = (34 * density).toInt().coerceAtLeast(34)
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/controllers/ride_controller.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/controllers/ride_controller.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/controllers/ride_controller.dart	2026-07-26 02:09:04.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/controllers/ride_controller.dart	2026-07-29 14:42:17.139380036 +0000
+@@ -15,6 +15,18 @@
+ import '../services/supabase_service.dart';
+ import '../utils/live_route_tracker.dart';
+ 
++class _ClientRouteBundle {
++  final List<LatLng> points;
++  final double distanceKm;
++  final int durationMin;
++
++  const _ClientRouteBundle({
++    required this.points,
++    required this.distanceKm,
++    required this.durationMin,
++  });
++}
++
+ class RideController extends ChangeNotifier {
+   final RideService _service = RideService();
+   final LocationService _locationService = LocationService();
+@@ -59,6 +71,8 @@
+   Map<String, dynamic>? driverData;
+   Map<String, dynamic>? driverProfileData;
+   Map<String, dynamic>? vehicleData;
++  Map<String, dynamic>? driverCurrentRideData;
++  Map<String, dynamic>? driverCurrentNavigationRouteData;
+   String? restoredBoardingCode;
+   List<Map<String, dynamic>> categoryOptions = const [];
+   bool categoryOptionsLoading = false;
+@@ -106,14 +120,25 @@
+   bool get isSearchingDriver => currentRequest?.status == 'searching';
+ 
+   bool get isDriverApproaching =>
+-      ['accepted', 'driver_arriving', 'driver_arrived'].contains(currentRide?.status ?? currentRequest?.status);
++      ['queued', 'accepted', 'driver_arriving', 'driver_arrived'].contains(currentRide?.status ?? currentRequest?.status);
+ 
+   bool get isRideInProgress =>
+       (currentRide?.status ?? currentRequest?.status) == 'in_progress';
+ 
+   bool get shouldTrackDriver =>
+       currentRide != null &&
+-      ['accepted', 'driver_arriving', 'driver_arrived', 'in_progress'].contains(currentRide!.status);
++      ['queued', 'accepted', 'driver_arriving', 'driver_arrived', 'in_progress'].contains(currentRide!.status);
++
++  LatLng? get queuedApproachWaypoint {
++    if (currentRide?.status != 'queued') return null;
++    final lat = num.tryParse(
++      '${driverCurrentRideData?['destination_lat'] ?? ''}',
++    )?.toDouble();
++    final lng = num.tryParse(
++      '${driverCurrentRideData?['destination_lng'] ?? ''}',
++    )?.toDouble();
++    return lat == null || lng == null ? null : LatLng(lat, lng);
++  }
+ 
+   int get searchTimeoutMinutes => _configInt('search_timeout_minutes', fallback: 1);
+   int get searchTotalSeconds => math.max(1, searchTimeoutMinutes * 60);
+@@ -144,6 +169,8 @@
+         return 'Buscando motorista';
+       case 'awaiting_payment':
+         return 'Aguardando pagamento';
++      case 'queued':
++        return 'Motorista finalizando outra viagem';
+       case 'accepted':
+       case 'driver_arriving':
+         return 'Motorista a caminho';
+@@ -283,6 +310,8 @@
+   }) async {
+     final previousRideId = currentRide?.id;
+     final previousTrackingPhase = _trackingPhase(currentRide?.status);
++    final previousDriverRouteUpdatedAt =
++        '${driverCurrentNavigationRouteData?['updated_at'] ?? ''}';
+ 
+     if (!silent) {
+       restoringActiveRide = true;
+@@ -300,6 +329,18 @@
+       final driver = response['driver'];
+       final driverProfile = response['driver_profile'];
+       final vehicle = response['vehicle'];
++      final driverCurrentRide = response['driver_current_ride'];
++      driverCurrentRideData = driverCurrentRide is Map
++          ? Map<String, dynamic>.from(driverCurrentRide)
++          : null;
++      final driverCurrentNavigationRoute =
++          response['driver_current_navigation_route'];
++      driverCurrentNavigationRouteData =
++          driverCurrentNavigationRoute is Map
++              ? Map<String, dynamic>.from(driverCurrentNavigationRoute)
++              : null;
++      final driverCurrentRouteChanged = previousDriverRouteUpdatedAt !=
++          '${driverCurrentNavigationRouteData?['updated_at'] ?? ''}';
+ 
+       if (discardUnpaidPrepaymentOnRestore &&
+           requestData is Map &&
+@@ -344,7 +385,9 @@
+         unawaited(_syncRideTrackingActivity(force: trackingChanged));
+         unawaited(
+           _syncDriverTracking(
+-            forceRoute: trackingChanged || liveRoutePoints.isEmpty,
++            forceRoute: trackingChanged ||
++                driverCurrentRouteChanged ||
++                liveRoutePoints.isEmpty,
+           ),
+         );
+         if (currentRequest?.status == 'searching') {
+@@ -364,6 +407,8 @@
+         driverData = null;
+         driverProfileData = null;
+         vehicleData = null;
++        driverCurrentRideData = null;
++        driverCurrentNavigationRouteData = null;
+         restoredBoardingCode = null;
+         offersCount = 0;
+         _stopActiveSyncLoop();
+@@ -911,10 +956,10 @@
+         final previousPhase = _trackingPhase(previousStatus);
+         currentRide = ride;
+         final phaseChanged = previousPhase != _trackingPhase(ride.status);
+-        if (['accepted', 'driver_arriving', 'driver_arrived', 'in_progress'].contains(ride.status)) {
++        if (['queued', 'accepted', 'driver_arriving', 'driver_arrived', 'in_progress'].contains(ride.status)) {
+           stopNearbyOnlineDrivers();
+         }
+-        if (['accepted', 'driver_arriving', 'driver_arrived', 'in_progress', 'completed', 'cancelled'].contains(ride.status)) {
++        if (['queued', 'accepted', 'driver_arriving', 'driver_arrived', 'in_progress', 'completed', 'cancelled'].contains(ride.status)) {
+           _stopSearchCountdown();
+         }
+         if (['completed', 'cancelled'].contains(ride.status)) {
+@@ -1193,6 +1238,173 @@
+     });
+   }
+ 
++  Future<_ClientRouteBundle> _buildSingleDriverRoute({
++    required LatLng driver,
++    required MapPoint target,
++  }) async {
++    final route = await _locationService.buildSmartRoute(
++      pickup: MapPoint(
++        label: 'Motorista',
++        address: 'Localização atual do motorista',
++        lat: driver.latitude,
++        lng: driver.longitude,
++      ),
++      destination: target,
++      originBearing: driverBearing,
++      allowLocalFallback: false,
++    );
++    return _ClientRouteBundle(
++      points: route.points.map((point) => point.toLatLng()).toList(),
++      distanceKm: route.distanceKm,
++      durationMin: route.durationMin,
++    );
++  }
++
++  Future<_ClientRouteBundle> _buildQueuedDriverRoute({
++    required LatLng driver,
++    required MapPoint finalTarget,
++  }) async {
++    final current = driverCurrentRideData;
++    final currentStatus = '${current?['status'] ?? ''}';
++    final pickupLat = num.tryParse('${current?['pickup_lat'] ?? ''}')?.toDouble();
++    final pickupLng = num.tryParse('${current?['pickup_lng'] ?? ''}')?.toDouble();
++    final endLat = num.tryParse('${current?['destination_lat'] ?? ''}')?.toDouble();
++    final endLng = num.tryParse('${current?['destination_lng'] ?? ''}')?.toDouble();
++    if (endLat == null || endLng == null) {
++      return _buildSingleDriverRoute(driver: driver, target: finalTarget);
++    }
++
++    final currentPickup = pickupLat == null || pickupLng == null
++        ? null
++        : MapPoint(
++            label: 'Embarque atual',
++            address: 'Embarque da viagem em andamento',
++            lat: pickupLat,
++            lng: pickupLng,
++          );
++    final currentDestination = MapPoint(
++      label: 'Fim da viagem atual',
++      address: 'Ponto intermediário antes do seu embarque',
++      lat: endLat,
++      lng: endLng,
++    );
++
++    final combined = <LatLng>[];
++    double distanceKm = 0;
++    int durationMin = 0;
++    MapPoint origin = MapPoint(
++      label: 'Motorista',
++      address: 'Localização atual do motorista',
++      lat: driver.latitude,
++      lng: driver.longitude,
++    );
++    final remainingStops = <MapPoint>[];
++
++    RideNavigationRouteModel? selectedCurrentRoute;
++    final selectedMap = driverCurrentNavigationRouteData;
++    if (selectedMap != null) {
++      try {
++        selectedCurrentRoute = RideNavigationRouteModel.fromMap(selectedMap);
++      } catch (_) {
++        selectedCurrentRoute = null;
++      }
++    }
++    final exactRoute = selectedCurrentRoute;
++    final selectedPoints = exactRoute?.decodePoints() ?? const <LatLng>[];
++    final selectedMatchesPhase = exactRoute != null &&
++        (exactRoute.headingToPickup
++            ? ['accepted', 'driver_arriving', 'driver_arrived']
++                .contains(currentStatus)
++            : currentStatus == 'in_progress');
++
++    if (exactRoute != null &&
++        selectedPoints.length >= 2 &&
++        selectedMatchesPhase) {
++      var remainingSelectedPoints = selectedPoints;
++      var remainingSelectedMeters = exactRoute.distanceMeters ??
++          _polylineDistanceMeters(selectedPoints);
++      var remainingSelectedSeconds = exactRoute.durationSeconds;
++      final selectedSnapshot = LiveRouteTracker.advance(
++        position: driver,
++        route: selectedPoints,
++        startSegmentIndex: 0,
++        maxForwardSearchMeters: 2500,
++        snapThresholdMeters: 90,
++        movementBearing: driverBearing,
++        bearingPenaltyMeters: 25,
++      );
++      if (selectedSnapshot != null &&
++          selectedSnapshot.distanceToRouteMeters <= 90) {
++        remainingSelectedPoints = selectedSnapshot.remainingPoints;
++        final originalMeters = math.max(
++          1.0,
++          exactRoute.distanceMeters ?? _polylineDistanceMeters(selectedPoints),
++        ).toDouble();
++        remainingSelectedMeters = selectedSnapshot.remainingDistanceMeters;
++        if (remainingSelectedSeconds != null) {
++          remainingSelectedSeconds = remainingSelectedSeconds *
++              (remainingSelectedMeters / originalMeters).clamp(0.0, 1.0);
++        }
++      }
++
++      combined.addAll(remainingSelectedPoints);
++      distanceKm += remainingSelectedMeters / 1000;
++      durationMin += remainingSelectedSeconds == null
++          ? math.max(1, (remainingSelectedMeters / 1000 / 35 * 60).ceil())
++          : math.max(1, (remainingSelectedSeconds / 60).ceil());
++
++      if (exactRoute.headingToPickup && currentPickup != null) {
++        origin = currentPickup;
++        remainingStops.add(currentDestination);
++      } else {
++        origin = currentDestination;
++      }
++      remainingStops.add(finalTarget);
++    } else {
++      if (['accepted', 'driver_arriving', 'driver_arrived']
++              .contains(currentStatus) &&
++          currentPickup != null) {
++        remainingStops.add(currentPickup);
++      }
++      remainingStops
++        ..add(currentDestination)
++        ..add(finalTarget);
++    }
++
++    for (var index = 0; index < remainingStops.length; index++) {
++      final route = await _locationService.buildSmartRoute(
++        pickup: origin,
++        destination: remainingStops[index],
++        originBearing: combined.isEmpty && index == 0 ? driverBearing : null,
++        allowLocalFallback: false,
++      );
++      final leg = route.points.map((point) => point.toLatLng()).toList();
++      if (leg.length < 2) throw StateError('Trecho viário incompleto.');
++      if (combined.isEmpty) {
++        combined.addAll(leg);
++      } else {
++        combined.addAll(leg.skip(1));
++      }
++      distanceKm += route.distanceKm;
++      durationMin += route.durationMin;
++      origin = remainingStops[index];
++    }
++
++    return _ClientRouteBundle(
++      points: combined,
++      distanceKm: distanceKm,
++      durationMin: durationMin,
++    );
++  }
++
++  double _polylineDistanceMeters(List<LatLng> points) {
++    var total = 0.0;
++    for (var index = 1; index < points.length; index++) {
++      total += LiveRouteTracker.distanceMeters(points[index - 1], points[index]);
++    }
++    return total;
++  }
++
+   Future<void> _refreshLiveRoute() async {
+     if (_driverSelectedRouteSignature != null) return;
+     final ride = currentRide;
+@@ -1214,16 +1426,15 @@
+     notifyListeners();
+ 
+     try {
+-      final route = await _locationService.buildSmartRoute(
+-        pickup: MapPoint(
+-          label: 'Motorista',
+-          address: 'Localização atual do motorista',
+-          lat: driver.latitude,
+-          lng: driver.longitude,
+-        ),
+-        destination: target,
+-        originBearing: driverBearing,
+-      );
++      final routeResult = ride.status == 'queued'
++          ? await _buildQueuedDriverRoute(
++              driver: driver,
++              finalTarget: target,
++            )
++          : await _buildSingleDriverRoute(
++              driver: driver,
++              target: target,
++            );
+ 
+       if (generation != _liveRouteGeneration ||
+           currentRide?.id != ride.id ||
+@@ -1231,7 +1442,7 @@
+         return;
+       }
+ 
+-      final points = route.points.map((point) => point.toLatLng()).toList();
++      final points = routeResult.points;
+       if (points.length < 2) {
+         throw StateError('A rota retornada não possui geometria suficiente.');
+       }
+@@ -1239,8 +1450,8 @@
+       _liveRouteGeometry = List<LatLng>.unmodifiable(points);
+       _liveRouteCursor = 0;
+       liveRoutePoints = List<LatLng>.unmodifiable(points);
+-      liveDistanceKm = route.distanceKm;
+-      liveDurationMin = route.durationMin;
++      liveDistanceKm = routeResult.distanceKm;
++      liveDurationMin = routeResult.durationMin;
+       _lastLiveRouteRefreshAt = DateTime.now();
+       _lastLiveRouteVisualCommitAt = null;
+       _lastLiveRouteProjectedPosition = null;
+@@ -1248,9 +1459,10 @@
+       _liveRouteRetryTimer = null;
+       _resetLiveOffRouteCandidate(resetLastPosition: true);
+ 
+-      final routeMeters = math.max(1.0, route.distanceKm * 1000).toDouble();
++      final routeMeters =
++          math.max(1.0, routeResult.distanceKm * 1000).toDouble();
+       _liveRouteSecondsPerMeter =
+-          math.max(1, route.durationMin * 60).toDouble() / routeMeters;
++          math.max(1, routeResult.durationMin * 60).toDouble() / routeMeters;
+ 
+       final initialSnapshot = LiveRouteTracker.advance(
+         position: driver,
+@@ -1415,6 +1627,7 @@
+   }
+ 
+   String? _trackingPhase(String? status) {
++    if (status == 'queued') return 'queued-approach';
+     if (['accepted', 'driver_arriving', 'driver_arrived'].contains(status)) {
+       return 'pickup';
+     }
+@@ -1443,6 +1656,15 @@
+   }
+ 
+   MapPoint? _trackingTarget(RideModel ride) {
++    if (ride.status == 'queued') {
++      if (ride.pickupLat == null || ride.pickupLng == null) return null;
++      return MapPoint(
++        label: 'Seu embarque',
++        address: ride.pickupAddress ?? 'Origem',
++        lat: ride.pickupLat!,
++        lng: ride.pickupLng!,
++      );
++    }
+     if (['accepted', 'driver_arriving', 'driver_arrived'].contains(ride.status)) {
+       if (ride.pickupLat == null || ride.pickupLng == null) return null;
+       return MapPoint(
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/services/location_service.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/services/location_service.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/services/location_service.dart	2026-07-25 04:04:22.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/services/location_service.dart	2026-07-29 14:17:07.771310393 +0000
+@@ -438,6 +438,7 @@
+     required MapPoint destination,
+     double? originBearing,
+     double? originAccuracyMeters,
++    bool allowLocalFallback = true,
+   }) async {
+     try {
+       final response = await SupabaseService.client.functions.invoke(
+@@ -478,6 +479,11 @@
+       // Sem internet/erro temporário: usa fallback local com curva suave.
+     }
+ 
++    if (!allowLocalFallback) {
++      throw const LocationAccessException(
++        'Não foi possível carregar uma rota viária confiável.',
++      );
++    }
+     return buildLocalRoute(pickup: pickup, destination: destination);
+   }
+ 
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/services/ride_tracking_activity_service.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/services/ride_tracking_activity_service.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/services/ride_tracking_activity_service.dart	2026-07-25 03:55:14.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/services/ride_tracking_activity_service.dart	2026-07-29 14:37:53.455367870 +0000
+@@ -61,7 +61,7 @@
+       await end(rideId);
+       return;
+     }
+-    if (!['accepted', 'driver_arriving', 'driver_arrived'].contains(status)) return;
++    if (!['queued', 'accepted', 'driver_arriving', 'driver_arrived'].contains(status)) return;
+ 
+     final arrived = status == 'driver_arrived';
+     final safeEta = arrived ? 0 : math.max(1, etaMinutes ?? 1).toInt();
+@@ -97,7 +97,9 @@
+       'status': status,
+       'headline': arrived
+           ? 'Seu motorista chegou'
+-          : 'Chegada em $safeEta min',
++          : status == 'queued'
++              ? 'Motorista disponível em $safeEta min'
++              : 'Chegada em $safeEta min',
+       'driverName': driverName.trim().isEmpty ? 'Motorista Rider X' : driverName.trim(),
+       'plate': normalizedPlate,
+       'vehicle': normalizedVehicle,
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/views/home/client_home_page.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/views/home/client_home_page.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/views/home/client_home_page.dart	2026-07-27 20:01:06.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/views/home/client_home_page.dart	2026-07-29 14:37:53.455367870 +0000
+@@ -415,6 +415,7 @@
+     );
+     final activeStatus = activeRide?.status ?? request?.status ?? '';
+     final showCompactTrackingUi = <String>{
++      'queued',
+       'accepted',
+       'driver_arriving',
+       'driver_arrived',
+@@ -518,6 +519,7 @@
+                               ? displayedRoute.first
+                               : mapPickup,
+                           destination: liveNavigationTarget,
++                          intermediateStop: ride.queuedApproachWaypoint,
+                           routePoints: displayedRoute,
+                           showRoute: displayedRoute.length >= 2,
+                           driverPosition: ride.driverPosition,
+@@ -530,7 +532,11 @@
+                         )
+                       : AppMapView(
+                           currentPosition: pickingMapCenter ?? mapPickup,
+-                          destination: map.isPicking ? null : mapDestination,
++                          destination: map.isPicking
++                              ? null
++                              : (liveTracking
++                                  ? liveNavigationTarget
++                                  : mapDestination),
+                           routePoints: displayedRoute,
+                           showRoute: displayedRoute.length >= 2,
+                           label: map.isPicking
+@@ -2459,7 +2465,7 @@
+             const SizedBox(height: 14),
+             const _DriverSearchProgressCard(),
+           ],
+-          if (status == 'driver_arriving' || status == 'accepted' || status == 'driver_arrived') ...[
++          if (status == 'queued' || status == 'driver_arriving' || status == 'accepted' || status == 'driver_arrived') ...[
+             const SizedBox(height: 14),
+             const _DriverFoundCard(),
+             if (status == 'driver_arrived') ...[
+@@ -2680,6 +2686,7 @@
+     switch (status) {
+       case 'awaiting_payment': return 'Finalize o pagamento para iniciar a busca. Nenhum motorista foi chamado ainda.';
+       case 'searching': return offersCount > 0 ? 'Chamada enviada para $offersCount motorista(s). Aguardando aceite.' : 'Buscando motoristas por perto.';
++      case 'queued': return 'O motorista terminará a viagem atual e seguirá para o seu embarque. O quadrado mostra onde essa viagem termina.';
+       case 'accepted':
+       case 'driver_arriving': return 'Motorista confirmado. Acompanhe a chegada no mapa.';
+       case 'driver_arrived': return 'Seu motorista chegou. Informe o código de embarque antes de iniciar.';
+@@ -2695,6 +2702,7 @@
+     switch (status) {
+       case 'awaiting_payment': return 'Pagamento';
+       case 'searching': return 'Buscando';
++      case 'queued': return 'Próxima';
+       case 'driver_arriving':
+       case 'accepted': return 'A caminho';
+       case 'driver_arrived': return 'No local';
+@@ -2712,6 +2720,7 @@
+       case 'awaiting_payment': return AppTheme.primary;
+       case 'cancelled':
+       case 'expired': return const Color(0xFFEF4444);
++      case 'queued': return const Color(0xFF7C3AED);
+       case 'driver_arriving':
+       case 'accepted': return const Color(0xFF4B5563);
+       case 'driver_arrived': return const Color(0xFF16A34A);
+@@ -2725,6 +2734,7 @@
+       case 'awaiting_payment': return Icons.lock_clock_rounded;
+       case 'cancelled':
+       case 'expired': return Icons.close_rounded;
++      case 'queued': return Icons.playlist_add_check_rounded;
+       case 'driver_arriving':
+       case 'accepted': return Icons.local_taxi_rounded;
+       case 'driver_arrived': return Icons.person_pin_circle_rounded;
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/widgets/native_driver_tracking_map.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/widgets/native_driver_tracking_map.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/client_app/lib/widgets/native_driver_tracking_map.dart	2026-07-27 18:20:30.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/client_app/lib/widgets/native_driver_tracking_map.dart	2026-07-29 13:42:13.515213763 +0000
+@@ -34,6 +34,7 @@
+   final NativeDriverTrackingMapController controller;
+   final LatLng? currentPosition;
+   final LatLng? destination;
++  final LatLng? intermediateStop;
+   final List<LatLng> routePoints;
+   final bool showRoute;
+   final LatLng? driverPosition;
+@@ -50,6 +51,7 @@
+     required this.controller,
+     this.currentPosition,
+     this.destination,
++    this.intermediateStop,
+     this.routePoints = const [],
+     this.showRoute = false,
+     this.driverPosition,
+@@ -260,6 +262,7 @@
+         'currentPosition': _point(widget.currentPosition),
+         'vehiclePosition': _point(widget.driverPosition),
+         'destination': _point(widget.destination),
++        'intermediateStop': _point(widget.intermediateStop),
+         'bearing': widget.driverBearing,
+         'speedMps': widget.driverSpeedMps,
+         'locationTimestampMs': widget.driverLocationAt?.millisecondsSinceEpoch,
+@@ -307,6 +310,8 @@
+     addPoint(widget.driverPosition);
+     buffer.write('|');
+     addPoint(widget.destination);
++    buffer.write('|');
++    addPoint(widget.intermediateStop);
+     buffer
+       ..write('|')
+       ..write(widget.routePoints.length)
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/app.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/app.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/app.dart	2026-07-27 12:23:24.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/app.dart	2026-07-29 14:35:36.679361559 +0000
+@@ -17,12 +17,20 @@
+ class _DriverAppState extends State<DriverApp> {
+   final _navigatorKey = GlobalKey<NavigatorState>();
+   StreamSubscription<Map<String, dynamic>>? _notificationSubscription;
++  StreamSubscription<dynamic>? _authSubscription;
++  Map<String, dynamic>? _pendingNotificationData;
+   final Set<String> _handledNotificationActions = <String>{};
+ 
+   @override
+   void initState() {
+     super.initState();
+     _notificationSubscription = NotificationService.instance.openedNotifications.listen(_openDriverHome);
++    _authSubscription = SupabaseService.client.auth.onAuthStateChange.listen((state) {
++      if (SupabaseService.client.auth.currentUser == null) return;
++      final pending = _pendingNotificationData;
++      _pendingNotificationData = null;
++      if (pending != null) unawaited(_openDriverHome(pending));
++    });
+     WidgetsBinding.instance.addPostFrameCallback((_) {
+       final pending = NotificationService.instance.takePendingOpen();
+       if (pending != null) _openDriverHome(pending);
+@@ -30,7 +38,10 @@
+   }
+ 
+   Future<void> _openDriverHome(Map<String, dynamic> data) async {
+-    if (SupabaseService.client.auth.currentUser == null) return;
++    if (SupabaseService.client.auth.currentUser == null) {
++      _pendingNotificationData = Map<String, dynamic>.from(data);
++      return;
++    }
+ 
+     final offerId = data['ride_offer_id']?.toString().trim() ?? '';
+     final action = data['notification_action']?.toString().trim() ?? 'open';
+@@ -50,16 +61,33 @@
+     // ao estado atualizado pelo controller.
+     await Future<void>.delayed(const Duration(milliseconds: 180));
+     final navigatorContext = _navigatorKey.currentContext;
+-    if (navigatorContext == null || !mounted) return;
++    if (navigatorContext == null || !mounted) {
++      _handledNotificationActions.remove(actionKey);
++      return;
++    }
+ 
+-    await navigatorContext.read<DriverController>().handleRideOfferNotification(
+-      offerId: offerId,
+-      action: action,
+-    );
++    try {
++      await navigatorContext
++          .read<DriverController>()
++          .handleRideOfferNotification(
++            offerId: offerId,
++            action: action,
++            rideRequestId: data['ride_request_id']?.toString(),
++            notificationData: Map<String, dynamic>.from(data),
++          );
++    } finally {
++      // Bloqueia apenas toques simultâneos. Como o aceite no banco é
++      // idempotente, uma nova tentativa posterior continua segura.
++      _handledNotificationActions.remove(actionKey);
++    }
+   }
+ 
+   @override
+-  void dispose() { _notificationSubscription?.cancel(); super.dispose(); }
++  void dispose() {
++    _notificationSubscription?.cancel();
++    _authSubscription?.cancel();
++    super.dispose();
++  }
+ 
+   @override
+   Widget build(BuildContext context) => MaterialApp(
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/controllers/driver_controller.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/controllers/driver_controller.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-29 11:50:59.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-29 14:44:51.615387164 +0000
+@@ -77,6 +77,7 @@
+   int _activeOfferCountdownDurationSeconds = 0;
+   Timer? _activeRouteDebounce;
+   int _activeRouteGeneration = 0;
++  int _incomingOfferRouteGeneration = 0;
+   bool _routeRefreshPending = false;
+   bool _routeRefreshPendingForce = false;
+   bool? _locationLoopNavigationMode;
+@@ -127,8 +128,11 @@
+   Map<String, dynamic>? incomingOffer;
+   List<Map<String, dynamic>> availableOffers = <Map<String, dynamic>>[];
+   RideModel? activeRide;
++  RideModel? queuedRide;
+   Map<String, dynamic>? activeClientData;
+   Map<String, dynamic>? activeVehicleData;
++  Map<String, dynamic>? queuedClientData;
++  Map<String, dynamic>? queuedVehicleData;
+   MapPoint? currentPosition;
+   LatLng? navigationDisplayPosition;
+   DateTime? lastLocationSentAt;
+@@ -138,6 +142,9 @@
+   bool devFallbackUsed = false;
+   Map<String, dynamic> operationConfig = const {};
+   List<LatLng> activeRoutePoints = const [];
++  List<LatLng> incomingOfferRoutePoints = const [];
++  bool incomingOfferRouteLoading = false;
++  String? incomingOfferRouteError;
+   List<NavigationStepModel> activeNavigationSteps = const [];
+   List<RouteOptionModel> activeRouteOptions = const [];
+   int activeRouteOptionIndex = 0;
+@@ -439,6 +446,24 @@
+   }
+ 
+   bool get approved => approvalStatus == 'approved';
++  bool get canReceiveNextRide => queuedRide == null;
++  bool get hasQueuedRide => queuedRide != null;
++
++  LatLng? get incomingOfferPickup {
++    final request = incomingOffer?['ride_requests'];
++    if (request is! Map) return null;
++    final lat = num.tryParse('${request['pickup_lat'] ?? ''}')?.toDouble();
++    final lng = num.tryParse('${request['pickup_lng'] ?? ''}')?.toDouble();
++    return lat == null || lng == null ? null : LatLng(lat, lng);
++  }
++
++  LatLng? get incomingOfferDestination {
++    final request = incomingOffer?['ride_requests'];
++    if (request is! Map) return null;
++    final lat = num.tryParse('${request['destination_lat'] ?? ''}')?.toDouble();
++    final lng = num.tryParse('${request['destination_lng'] ?? ''}')?.toDouble();
++    return lat == null || lng == null ? null : LatLng(lat, lng);
++  }
+ 
+   int get currentOfferVisibleSeconds {
+     final offer = incomingOffer;
+@@ -454,8 +479,7 @@
+       _offerExpiresAt != null;
+ 
+   bool get offerCanBeAccepted =>
+-      offerCountdownStarted &&
+-      _offerPresentationConfirmedId == incomingOffer?['id']?.toString();
++      offerCountdownStarted && offerCountdownSeconds > 0 && canReceiveNextRide;
+ 
+   int get offerCountdownDurationSeconds =>
+       _activeOfferCountdownDurationSeconds > 0
+@@ -669,11 +693,12 @@
+ 
+       if (approved && online) {
+         _startLocationLoop();
+-        if (activeRide == null) {
+-          _subscribeOffers();
+-          _startOffersLoop();
++        _subscribeOffers();
++        _startOffersLoop();
++        if (canReceiveNextRide) {
+           await loadPendingOffers(silent: true);
+-        } else {
++        }
++        if (activeRide != null) {
+           await refreshAndSendLocation(refreshOffersAfter: false);
+         }
+       }
+@@ -692,6 +717,26 @@
+       final ride = response['ride'];
+       final client = response['client'];
+       final vehicle = response['vehicle'];
++      final queued = response['queued_ride'];
++      final queuedClient = response['queued_client'];
++      final queuedVehicle = response['queued_vehicle'];
++      queuedRide = queued is Map && queued.isNotEmpty
++          ? RideModel.fromMap(Map<String, dynamic>.from(queued))
++          : null;
++      queuedClientData = queuedClient is Map
++          ? Map<String, dynamic>.from(queuedClient)
++          : null;
++      queuedVehicleData = queuedVehicle is Map
++          ? Map<String, dynamic>.from(queuedVehicle)
++          : null;
++      if (queuedRide != null) {
++        incomingOffer = null;
++        availableOffers = <Map<String, dynamic>>[];
++        pendingOffersCount = 0;
++        _visibleOfferId = null;
++        _stopOfferVisibilityCountdown(reset: true);
++        _resetIncomingOfferRoute();
++      }
+       if (ride is Map && ride.isNotEmpty) {
+         final restoredRide = RideModel.fromMap(Map<String, dynamic>.from(ride));
+         final rideChanged = previousRide?.id != restoredRide.id;
+@@ -703,7 +748,6 @@
+             vehicle is Map ? Map<String, dynamic>.from(vehicle) : null;
+         _subscribeActiveRide(restoredRide.id);
+         _startActiveRideSyncLoop();
+-        incomingOffer = null;
+ 
+         // Ao reabrir o app durante uma corrida, activeRide começa nulo. Sem
+         // reagendar a navegação automática, a UI permanecia no mapa Flutter
+@@ -722,7 +766,6 @@
+           _scheduleActiveRouteRefresh(force: true);
+         }
+         if (online) _startLocationLoop();
+-        availableOffers = <Map<String, dynamic>>[];
+       } else if (activeRide != null &&
+           !['completed', 'cancelled'].contains(activeRide!.status)) {
+         activeRide = null;
+@@ -735,8 +778,11 @@
+         _subscribedRideId = null;
+         if (online) _startLocationLoop();
+         if (online) {
++          _subscribeOffers();
+           _startOffersLoop();
+-          await loadPendingOffers(silent: true);
++          if (canReceiveNextRide) {
++            await loadPendingOffers(silent: true);
++          }
+         }
+       }
+     } catch (_) {
+@@ -826,9 +872,10 @@
+       _startLocationLoop();
+       _startOffersLoop();
+       await loadActiveRide(silent: true).timeout(const Duration(seconds: 10));
+-      if (activeRide == null) {
++      if (canReceiveNextRide) {
+         await loadPendingOffers(silent: true).timeout(const Duration(seconds: 12));
+-      } else {
++      }
++      if (activeRide != null) {
+         _subscribeActiveRide(activeRide!.id);
+         _startActiveRideSyncLoop();
+       }
+@@ -844,6 +891,7 @@
+       availableOffers = <Map<String, dynamic>>[];
+       _visibleOfferId = null;
+       _stopOfferVisibilityCountdown(reset: true);
++      _resetIncomingOfferRoute();
+       _activeRouteDebounce?.cancel();
+       pendingOffersCount = 0;
+       matchingMessage = 'Motorista offline.';
+@@ -905,7 +953,7 @@
+ 
+     notifyListeners();
+ 
+-    if (refreshOffersAfter && online && incomingOffer == null && activeRide == null) {
++    if (refreshOffersAfter && online && incomingOffer == null && canReceiveNextRide) {
+       await loadPendingOffers(silent: true);
+     }
+   }
+@@ -1024,6 +1072,15 @@
+         ? 'geolocator_fallback'
+         : 'geolocator';
+ 
++    final visibleOfferId = incomingOffer?['id']?.toString();
++    if (visibleOfferId != null &&
++        visibleOfferId.isNotEmpty &&
++        incomingOfferRoutePoints.length < 2 &&
++        !incomingOfferRouteLoading &&
++        incomingOfferRouteError?.startsWith('Aguardando') == true) {
++      unawaited(_loadIncomingOfferRoute(visibleOfferId));
++    }
++
+     _queueLocationForUpload(
+       _LocationUploadSample(
+         latitude: position.latitude,
+@@ -1243,6 +1300,16 @@
+   }
+ 
+   void _applyMatchingResult(Map<String, dynamic> result) {
++    if (!canReceiveNextRide) {
++      incomingOffer = null;
++      availableOffers = <Map<String, dynamic>>[];
++      pendingOffersCount = 0;
++      matchingMessage = 'Próxima corrida já reservada.';
++      _visibleOfferId = null;
++      _stopOfferVisibilityCountdown(reset: true);
++      _resetIncomingOfferRoute();
++      return;
++    }
+     final config = result['operation_config'];
+     if (config is Map) {
+       _applyOperationConfig(Map<String, dynamic>.from(config));
+@@ -1262,11 +1329,13 @@
+         incomingOffer = nextOffer;
+         _visibleOfferId = nextOfferId;
+         _prepareOfferForPresentation();
++        unawaited(_loadIncomingOfferRoute(nextOfferId));
+       }
+     } else {
+       incomingOffer = null;
+       _visibleOfferId = null;
+       _stopOfferVisibilityCountdown(reset: true);
++      _resetIncomingOfferRoute();
+     }
+ 
+     pendingOffersCount = int.tryParse('${result['pending_offers_count'] ?? availableOffers.length}') ?? availableOffers.length;
+@@ -1277,6 +1346,85 @@
+     lastOfferCheckAt = DateTime.now();
+   }
+ 
++  void _resetIncomingOfferRoute() {
++    _incomingOfferRouteGeneration++;
++    incomingOfferRouteLoading = false;
++    incomingOfferRouteError = null;
++    incomingOfferRoutePoints = const [];
++  }
++
++  Future<void> _loadIncomingOfferRoute(String offerId) async {
++    final pickup = incomingOfferPickup;
++    final destination = incomingOfferDestination;
++    final driver = currentPosition;
++    if (pickup == null || destination == null || driver == null) {
++      incomingOfferRoutePoints = const [];
++      incomingOfferRouteLoading = false;
++      incomingOfferRouteError = 'Aguardando coordenadas reais da chamada.';
++      notifyListeners();
++      return;
++    }
++
++    final generation = ++_incomingOfferRouteGeneration;
++    incomingOfferRouteLoading = true;
++    incomingOfferRouteError = null;
++    notifyListeners();
++
++    try {
++      final firstLeg = await _locationService.buildSmartRoute(
++        pickup: MapPoint(
++          label: 'Motorista',
++          address: 'Localização atual do motorista',
++          lat: driver.lat,
++          lng: driver.lng,
++        ),
++        destination: MapPoint(
++          label: 'Embarque',
++          address: 'Origem da nova corrida',
++          lat: pickup.latitude,
++          lng: pickup.longitude,
++        ),
++        originBearing: vehicleBearing,
++        originAccuracyMeters: currentAccuracyMeters,
++        allowLocalFallback: false,
++      );
++      final secondLeg = await _locationService.buildSmartRoute(
++        pickup: MapPoint(
++          label: 'Embarque',
++          address: 'Origem da nova corrida',
++          lat: pickup.latitude,
++          lng: pickup.longitude,
++        ),
++        destination: MapPoint(
++          label: 'Destino',
++          address: 'Destino da nova corrida',
++          lat: destination.latitude,
++          lng: destination.longitude,
++        ),
++        allowLocalFallback: false,
++      );
++      if (generation != _incomingOfferRouteGeneration ||
++          incomingOffer?['id']?.toString() != offerId) {
++        return;
++      }
++      final points = <LatLng>[
++        ...firstLeg.points.map((point) => point.toLatLng()),
++        ...secondLeg.points.skip(1).map((point) => point.toLatLng()),
++      ];
++      if (points.length < 2) throw StateError('Geometria viária insuficiente.');
++      incomingOfferRoutePoints = List<LatLng>.unmodifiable(points);
++    } catch (_) {
++      if (generation != _incomingOfferRouteGeneration) return;
++      incomingOfferRoutePoints = const [];
++      incomingOfferRouteError = 'Não foi possível carregar a rota viária agora.';
++    } finally {
++      if (generation == _incomingOfferRouteGeneration) {
++        incomingOfferRouteLoading = false;
++        notifyListeners();
++      }
++    }
++  }
++
+   Future<void> snoozeIncomingOffer({bool automatic = false}) async {
+     final offerId = incomingOffer?['id']?.toString();
+     if (offerId == null || offerId.isEmpty) return;
+@@ -1287,6 +1435,7 @@
+     availableOffers = availableOffers.where((offer) => offer['id']?.toString() != previousOfferId).toList();
+     _visibleOfferId = null;
+     _stopOfferVisibilityCountdown(reset: true);
++    _resetIncomingOfferRoute();
+     matchingMessage = automatic
+         ? 'Tempo da chamada encerrado. Procurando a próxima melhor opção.'
+         : 'Chamada pausada. Procurando outras opções.';
+@@ -1294,7 +1443,7 @@
+ 
+     try {
+       await _rideService.snoozeRideOffer(offerId);
+-      if (online && activeRide == null) {
++      if (online && canReceiveNextRide) {
+         await Future<void>.delayed(const Duration(milliseconds: 650));
+         await loadPendingOffers(silent: true);
+       }
+@@ -1320,7 +1469,7 @@
+   /// configurada, independentemente do atraso de Realtime, rede ou renderização.
+   Future<void> presentIncomingOffer(String offerId) async {
+     final currentId = incomingOffer?['id']?.toString();
+-    if (currentId == null || currentId != offerId || activeRide != null || !online) {
++    if (currentId == null || currentId != offerId || !canReceiveNextRide || !online) {
+       return;
+     }
+     if (_presentedOfferId == offerId || _offerPresentationInFlightId == offerId) {
+@@ -1364,8 +1513,8 @@
+       notifyListeners();
+     } catch (e) {
+       if (incomingOffer?['id']?.toString() == offerId) {
+-        error =
+-            'Não foi possível iniciar a janela desta chamada. Aplique a migration 031 e tente novamente. ${e.toString().replaceAll('Exception:', '').trim()}';
++        matchingMessage =
++            'A chamada continua disponível. O aceite será validado diretamente no servidor.';
+         notifyListeners();
+       }
+     } finally {
+@@ -1378,7 +1527,7 @@
+   void _scheduleOfferExpiry(String offerId, Duration remaining) {
+     _offerExpiryTimer?.cancel();
+     _offerExpiryTimer = Timer(remaining, () {
+-      if (incomingOffer?['id']?.toString() == offerId && activeRide == null) {
++      if (incomingOffer?['id']?.toString() == offerId && canReceiveNextRide) {
+         unawaited(snoozeIncomingOffer(automatic: true));
+       }
+     });
+@@ -1418,13 +1567,46 @@
+   Future<void> handleRideOfferNotification({
+     required String offerId,
+     required String action,
++    String? rideRequestId,
++    Map<String, dynamic>? notificationData,
+   }) async {
+     if (offerId.trim().isEmpty || SupabaseService.client.auth.currentUser == null) {
+       return;
+     }
+ 
++    final normalizedAction = action.trim().toLowerCase();
++    final normalizedRequestId = rideRequestId?.trim() ?? '';
++
++    // As ações nativas não dependem de abrir a tela, consultar o GPS ou reler
++    // a oferta. A RPC por offerId é atômica e idempotente; o servidor decide
++    // se a corrida entra como ativa ou como a única próxima corrida reservada.
++    if (normalizedAction == 'accept') {
++      incomingOffer = <String, dynamic>{
++        'id': offerId,
++        'ride_request_id': normalizedRequestId,
++      };
++      _visibleOfferId = offerId;
++      notifyListeners();
++      await NotificationService.instance.cancelRideOffer(offerId);
++      await acceptIncomingRide();
++      return;
++    }
++    if (normalizedAction == 'reject' && normalizedRequestId.isNotEmpty) {
++      incomingOffer = <String, dynamic>{
++        'id': offerId,
++        'ride_request_id': normalizedRequestId,
++      };
++      _visibleOfferId = offerId;
++      notifyListeners();
++      await NotificationService.instance.cancelRideOffer(offerId);
++      await rejectIncomingRide();
++      return;
++    }
++
+     await loadDriverState(silent: true);
+-    if (activeRide != null) {
++    if (!canReceiveNextRide) {
++      error = 'Você já reservou a próxima corrida.';
++      notifyListeners();
+       await NotificationService.instance.cancelRideOffer(offerId);
+       return;
+     }
+@@ -1446,76 +1628,181 @@
+       }
+     }
+ 
+-    if (targetOffer == null) {
+-      if (incomingOffer?['id']?.toString() != offerId) {
+-        matchingMessage = 'Esta chamada não está mais disponível.';
+-        notifyListeners();
+-        await NotificationService.instance.cancelRideOffer(offerId);
+-        return;
+-      }
++    if (targetOffer == null && incomingOffer?['id']?.toString() == offerId) {
+       targetOffer = incomingOffer;
+     }
++    if (targetOffer == null) {
++      final fetched = await _rideService.offerById(offerId);
++      if (fetched.isNotEmpty) targetOffer = fetched;
++    }
++    if (targetOffer == null && rideRequestId != null && rideRequestId.isNotEmpty) {
++      final payload = notificationData ?? const <String, dynamic>{};
++      targetOffer = <String, dynamic>{
++        'id': offerId,
++        'ride_request_id': rideRequestId,
++        'distance_to_pickup_km': payload['distance_to_pickup_km'],
++        'visible_duration_seconds': payload['visible_duration_seconds'],
++        'visible_until': payload['visible_until'],
++        'ride_requests': <String, dynamic>{
++          'id': rideRequestId,
++          'pickup_address': payload['pickup_address'],
++          'pickup_lat': payload['pickup_lat'],
++          'pickup_lng': payload['pickup_lng'],
++          'destination_address': payload['destination_address'],
++          'destination_lat': payload['destination_lat'],
++          'destination_lng': payload['destination_lng'],
++          'estimated_price': payload['estimated_price'],
++          'estimated_distance_km': payload['estimated_distance_km'],
++          'estimated_duration_min': payload['estimated_duration_min'],
++        },
++      };
++    }
++    if (targetOffer == null) {
++      matchingMessage = 'Esta chamada não está mais disponível.';
++      notifyListeners();
++      await NotificationService.instance.cancelRideOffer(offerId);
++      return;
++    }
+ 
+-    incomingOffer = Map<String, dynamic>.from(targetOffer!);
++    incomingOffer = Map<String, dynamic>.from(targetOffer);
+     _visibleOfferId = offerId;
+     _prepareOfferForPresentation();
++    unawaited(_loadIncomingOfferRoute(offerId));
+     notifyListeners();
+ 
+-    final normalizedAction = action.trim().toLowerCase();
+     if (normalizedAction == 'reject') {
+       await NotificationService.instance.cancelRideOffer(offerId);
+       await rejectIncomingRide();
+       return;
+     }
+ 
+-    await presentIncomingOffer(offerId);
+     if (normalizedAction == 'accept') {
+-      if (!offerCanBeAccepted) {
+-        error = 'A chamada expirou ou não pôde ser confirmada. Tente pela tela do app.';
+-        notifyListeners();
+-        return;
+-      }
+       await NotificationService.instance.cancelRideOffer(offerId);
+       await acceptIncomingRide();
++      return;
+     }
++    await presentIncomingOffer(offerId);
+   }
+ 
+   Future<void> acceptIncomingRide() async {
+-    final rideRequestId = incomingOffer?['ride_request_id']?.toString();
+-    final offerId = incomingOffer?['id']?.toString();
+-    if (rideRequestId == null) return;
++    final rideRequestId = incomingOffer?['ride_request_id']?.toString().trim() ?? '';
++    final offerId = incomingOffer?['id']?.toString().trim() ?? '';
++    if (rideRequestId.isEmpty && offerId.isEmpty) return;
+ 
+     loading = true;
+     error = null;
+     notifyListeners();
+ 
+     try {
+-      await refreshAndSendLocation(refreshOffersAfter: false);
+-      final response = await _rideService.acceptRide(rideRequestId);
+-      activeRide = RideModel.fromMap(Map<String, dynamic>.from(response['ride'] as Map));
+-      _startLocationLoop();
++      // O aceite nunca pode depender de uma nova leitura de GPS. A última
++      // posição válida já está no Supabase e esta atualização é apenas best effort.
++      try {
++        await refreshAndSendLocation(refreshOffersAfter: false)
++            .timeout(const Duration(seconds: 6));
++      } catch (_) {
++        // Continua com o aceite atômico mesmo se o GPS estiver temporariamente lento.
++      }
++
++      final response = await _rideService
++          .acceptRide(
++            rideRequestId: rideRequestId,
++            rideOfferId: offerId,
++          )
++          .timeout(const Duration(seconds: 18));
++      final acceptedRide = RideModel.fromMap(
++        Map<String, dynamic>.from(response['ride'] as Map),
++      );
++      final queued =
++          response['queued'] == true || acceptedRide.status == 'queued';
++      if (queued) {
++        queuedRide = acceptedRide;
++        matchingMessage =
++            'Próxima corrida reservada. Termine a atual normalmente.';
++      } else {
++        activeRide = acceptedRide;
++        _pendingAutomaticNavigationRideId = acceptedRide.id;
++        _subscribeActiveRide(acceptedRide.id);
++        _startActiveRideSyncLoop();
++        _scheduleActiveRouteRefresh(force: true);
++      }
++      await _finishAcceptedOfferUi(offerId);
+       await loadActiveRide(silent: true);
+-      _pendingAutomaticNavigationRideId = activeRide!.id;
+-      _subscribeActiveRide(activeRide!.id);
+-      _startActiveRideSyncLoop();
+-      incomingOffer = null;
+-      _scheduleActiveRouteRefresh(force: true);
+-      availableOffers = <Map<String, dynamic>>[];
+-      _visibleOfferId = null;
+-      _stopOfferVisibilityCountdown(reset: true);
+-      if (offerId != null) {
+-        await NotificationService.instance.cancelRideOffer(offerId);
++      _subscribeOffers();
++      _startOffersLoop();
++    } on TimeoutException {
++      // A função pode ter confirmado a corrida antes de a conexão HTTP voltar.
++      // Reconsulta o banco e trata o resultado como sucesso, sem aceitar duas vezes.
++      final recovered = await _recoverAcceptedRequest(
++        rideRequestId: rideRequestId,
++        offerId: offerId,
++      );
++      if (!recovered) {
++        error =
++            'O aceite não respondeu a tempo. A chamada foi atualizada sem duplicar a corrida.';
++        await loadPendingOffers(silent: true);
+       }
+-      _stopOffersLoop();
+     } catch (e) {
+-      error = e.toString().replaceAll('Exception:', '').trim();
+-      await loadPendingOffers(silent: true);
++      // Também reconcilia respostas idempotentes, por exemplo um segundo toque
++      // depois de o servidor já ter gravado a mesma corrida.
++      final recovered = await _recoverAcceptedRequest(
++        rideRequestId: rideRequestId,
++        offerId: offerId,
++      );
++      if (!recovered) {
++        error = e.toString().replaceAll('Exception:', '').trim();
++        await loadPendingOffers(silent: true);
++      }
+     } finally {
+       loading = false;
+       notifyListeners();
+     }
+   }
+ 
++  Future<bool> _recoverAcceptedRequest({
++    required String rideRequestId,
++    String? offerId,
++  }) async {
++    try {
++      await loadActiveRide(silent: true)
++          .timeout(const Duration(seconds: 9));
++      var resolvedRequestId = rideRequestId;
++      if (resolvedRequestId.isEmpty && offerId != null && offerId.isNotEmpty) {
++        try {
++          final offer = await _rideService.offerById(offerId);
++          resolvedRequestId = offer['ride_request_id']?.toString().trim() ?? '';
++        } catch (_) {
++          // A leitura pode falhar enquanto a RPC já foi confirmada.
++        }
++      }
++      final accepted = resolvedRequestId.isNotEmpty
++          ? activeRide?.rideRequestId == resolvedRequestId ||
++              queuedRide?.rideRequestId == resolvedRequestId
++          : activeRide != null || queuedRide != null;
++      if (!accepted) return false;
++      matchingMessage = queuedRide?.rideRequestId == resolvedRequestId
++          ? 'Próxima corrida reservada. Termine a atual normalmente.'
++          : 'Corrida aceita. Preparando a navegação.';
++      await _finishAcceptedOfferUi(offerId);
++      _subscribeOffers();
++      _startOffersLoop();
++      return true;
++    } catch (_) {
++      return false;
++    }
++  }
++
++  Future<void> _finishAcceptedOfferUi(String? offerId) async {
++    _startLocationLoop();
++    incomingOffer = null;
++    availableOffers = <Map<String, dynamic>>[];
++    _visibleOfferId = null;
++    _stopOfferVisibilityCountdown(reset: true);
++    _resetIncomingOfferRoute();
++    if (offerId != null && offerId.isNotEmpty) {
++      await NotificationService.instance.cancelRideOffer(offerId);
++    }
++  }
++
+   Future<void> rejectIncomingRide() async {
+     final rideRequestId = incomingOffer?['ride_request_id']?.toString();
+     final offerId = incomingOffer?['id']?.toString();
+@@ -1531,6 +1818,7 @@
+       availableOffers = <Map<String, dynamic>>[];
+       _visibleOfferId = null;
+       _stopOfferVisibilityCountdown(reset: true);
++      _resetIncomingOfferRoute();
+       if (offerId != null) {
+         await NotificationService.instance.cancelRideOffer(offerId);
+       }
+@@ -1555,6 +1843,7 @@
+   }) async {
+     final ride = activeRide;
+     if (ride == null || loading) return false;
++    final hadQueuedRide = queuedRide != null;
+     loading = true;
+     error = null;
+     notifyListeners();
+@@ -1570,14 +1859,33 @@
+       } else {
+         activeRide = null;
+       }
+-      online = false;
+-      _stopLocationLoop();
+-      _stopOffersLoop();
+       _stopActiveRideSyncLoop();
+       await _activeRideChannel?.unsubscribe();
+       _activeRideChannel = null;
+       _subscribedRideId = null;
+       _resetActiveNavigationState();
++
++      if (hadQueuedRide) {
++        online = true;
++        final promoted = await _activatePromotedQueuedRide(ride.id);
++        if (promoted) {
++          matchingMessage =
++              'Corrida anterior cancelada. Indo para o próximo cliente.';
++        } else {
++          // O trigger pode levar alguns instantes para ficar visível no Realtime.
++          // Mantém o motorista online e reconcilia sem abandonar a reserva B.
++          _startLocationLoop();
++          _subscribeOffers();
++          _startOffersLoop();
++          unawaited(Future<void>.delayed(const Duration(seconds: 2), () async {
++            await loadActiveRide(silent: true);
++          }));
++        }
++      } else {
++        online = false;
++        _stopLocationLoop();
++        _stopOffersLoop();
++      }
+       return true;
+     } catch (e) {
+       error = e.toString().replaceAll('Exception:', '').trim();
+@@ -1638,6 +1946,7 @@
+   }) async {
+     final ride = activeRide;
+     if (ride == null || loading) return false;
++    final hadQueuedRide = queuedRide != null;
+     loading = true;
+     error = null;
+     notifyListeners();
+@@ -1647,7 +1956,7 @@
+       if (position == null) {
+         throw Exception('Não foi possível validar sua localização. Atualize o GPS e tente novamente.');
+       }
+-      activeRide = await _rideService.finishRide(
++      final completedRide = await _rideService.finishRide(
+         ride.id,
+         distanceKm: activeRouteDistanceKm,
+         durationMin: activeRouteDurationMin,
+@@ -1656,13 +1965,31 @@
+         finishReasonCode: reasonCode,
+         finishReasonText: reasonText,
+       );
++      activeRide = completedRide;
+       _resetActiveNavigationState();
+       _stopActiveRideSyncLoop();
+-      _activeRideChannel?.unsubscribe();
++      await _activeRideChannel?.unsubscribe();
+       _activeRideChannel = null;
+       _subscribedRideId = null;
+-      _startOffersLoop();
+-      if (online) _startLocationLoop();
++
++      final waitsForPhysicalPayment =
++          completedRide.paymentChannel == 'physical' &&
++          completedRide.paymentStatus != 'paid';
++      if (hadQueuedRide && !waitsForPhysicalPayment) {
++        final promoted = await _activatePromotedQueuedRide(completedRide.id);
++        if (!promoted) {
++          // Não deixa o app parado caso a leitura imediatamente após o trigger
++          // ainda encontre A. O loop ativo fará a reconciliação de B.
++          _startOffersLoop();
++          if (online) _startLocationLoop();
++          unawaited(Future<void>.delayed(const Duration(seconds: 2), () async {
++            await loadActiveRide(silent: true);
++          }));
++        }
++      } else {
++        _startOffersLoop();
++        if (online) _startLocationLoop();
++      }
+       return true;
+     } catch (e) {
+       error = e.toString().replaceAll('Exception:', '').trim();
+@@ -1681,6 +2008,9 @@
+     notifyListeners();
+     try {
+       activeRide = await _rideService.confirmCashPayment(ride.id);
++      if (queuedRide != null) {
++        await _activatePromotedQueuedRide(ride.id);
++      }
+       return true;
+     } catch (e) {
+       error = e.toString().replaceAll('Exception:', '').trim();
+@@ -1706,6 +2036,9 @@
+         receiptReference: receiptReference,
+         confirmationNote: confirmationNote,
+       );
++      if (queuedRide != null) {
++        await _activatePromotedQueuedRide(ride.id);
++      }
+       return true;
+     } catch (e) {
+       error = e.toString().replaceAll('Exception:', '').trim();
+@@ -1716,7 +2049,49 @@
+     }
+   }
+ 
++  Future<bool> _activatePromotedQueuedRide(String previousRideId) async {
++    try {
++      await Future<void>.delayed(const Duration(milliseconds: 180));
++      await loadActiveRide(silent: true)
++          .timeout(const Duration(seconds: 10));
++      final promoted = activeRide != null &&
++          activeRide!.id != previousRideId &&
++          ['accepted', 'driver_arriving', 'driver_arrived', 'in_progress']
++              .contains(activeRide!.status);
++      if (!promoted) return false;
++      queuedRide = null;
++      queuedClientData = null;
++      queuedVehicleData = null;
++      _pendingAutomaticNavigationRideId = activeRide!.id;
++      _subscribeActiveRide(activeRide!.id);
++      _startActiveRideSyncLoop();
++      _scheduleActiveRouteRefresh(force: true);
++      if (online) {
++        _startLocationLoop();
++        _subscribeOffers();
++        _startOffersLoop();
++      }
++      matchingMessage = 'Próxima corrida iniciada. Siga para o novo embarque.';
++      return true;
++    } catch (_) {
++      return false;
++    }
++  }
++
+   void clearCompletedRideAndSearch() {
++    final completedRideId = activeRide?.id;
++    if (completedRideId != null && queuedRide != null) {
++      unawaited(_activatePromotedQueuedRide(completedRideId).then((promoted) {
++        if (!promoted) _clearCompletedRideWithoutQueue();
++        notifyListeners();
++      }));
++      return;
++    }
++    _clearCompletedRideWithoutQueue();
++    notifyListeners();
++  }
++
++  void _clearCompletedRideWithoutQueue() {
+     activeRide = null;
+     activeClientData = null;
+     activeVehicleData = null;
+@@ -1730,11 +2105,12 @@
+     availableOffers = <Map<String, dynamic>>[];
+     _visibleOfferId = null;
+     _stopOfferVisibilityCountdown(reset: true);
++    _resetIncomingOfferRoute();
+     if (online) {
++      _subscribeOffers();
+       _startOffersLoop();
+       loadPendingOffers(silent: true);
+     }
+-    notifyListeners();
+   }
+ 
+   void _subscribeActiveRide(String rideId) {
+@@ -1778,7 +2154,7 @@
+   void _subscribeOffers() {
+     _offersChannel?.unsubscribe();
+     _offersChannel = _rideService.subscribeOffers(onChange: (_) {
+-      if (online && activeRide == null) {
++      if (online && canReceiveNextRide) {
+         loadPendingOffers(silent: true);
+       }
+     });
+@@ -1869,7 +2245,7 @@
+       // continua removendo a oferta em cancelamento/aceite e o timer local
+       // controla a expiração.
+       if (!online ||
+-          activeRide != null ||
++          !canReceiveNextRide ||
+           loading ||
+           incomingOffer != null) {
+         return;
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/services/ride_service.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/services/ride_service.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/services/ride_service.dart	2026-07-28 14:10:01.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/services/ride_service.dart	2026-07-29 13:38:35.603203708 +0000
+@@ -95,8 +95,26 @@
+     return channel;
+   }
+ 
+-  Future<Map<String, dynamic>> acceptRide(String rideRequestId) async {
+-    return _invoke('accept_ride', {'ride_request_id': rideRequestId});
++  Future<Map<String, dynamic>> offerById(String rideOfferId) async {
++    final row = await _client
++        .from('ride_offers')
++        .select('*, ride_requests(*)')
++        .eq('id', rideOfferId)
++        .maybeSingle();
++    return row == null
++        ? <String, dynamic>{}
++        : Map<String, dynamic>.from(row);
++  }
++
++  Future<Map<String, dynamic>> acceptRide({
++    required String rideRequestId,
++    String? rideOfferId,
++  }) async {
++    return _invoke('accept_ride', {
++      'ride_request_id': rideRequestId,
++      if (rideOfferId != null && rideOfferId.isNotEmpty)
++        'ride_offer_id': rideOfferId,
++    });
+   }
+ 
+   Future<Map<String, dynamic>> rejectRide(String rideRequestId) async {
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/views/home/driver_operation_page.dart RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/views/home/driver_operation_page.dart
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-28 14:34:40.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-29 14:20:27.623319614 +0000
+@@ -541,14 +541,14 @@
+       unawaited(_maybeOpenAutomaticNavigation(controller));
+     });
+ 
+-    // A chamada recebida usa uma tela Flutter própria, sem PlatformView do
+-    // Mapbox por baixo. Isso evita o surface preto/branco observado em alguns
+-    // Androids e garante que o card sempre receba a altura real da janela.
+-    if (controller.incomingOffer != null) {
++    final ride = controller.activeRide;
++    // Sem corrida ativa, a chamada ocupa a tela e mostra o mapa real completo.
++    // Durante uma corrida, a mesma chamada aparece como card sobre a navegação,
++    // sem interromper a orientação da corrida atual.
++    if (controller.incomingOffer != null && ride == null) {
+       return const _IncomingRidePresentation();
+     }
+ 
+-    final ride = controller.activeRide;
+     final navigationActive = ride != null &&
+         ride.status != 'completed' &&
+         ride.status != 'cancelled';
+@@ -682,6 +682,23 @@
+                 ),
+               ),
+           ],
++          if (navigationActive && controller.hasQueuedRide)
++            Positioned(
++              top: safeTop + 92,
++              left: 150,
++              right: 82,
++              child: const _QueuedRideBadge(),
++            ),
++          if (navigationActive && controller.incomingOffer != null)
++            Positioned(
++              left: 10,
++              right: 10,
++              bottom: 118,
++              child: _IncomingRideOverlay(
++                compact: true,
++                availableHeight: math.min<double>(330.0, MediaQuery.sizeOf(context).height * .42),
++              ),
++            ),
+           if (navigationActive || showDriverSearchCleanUi)
+             Positioned(
+               left: 0,
+@@ -1206,6 +1223,46 @@
+   }
+ }
+ 
++class _QueuedRideBadge extends StatelessWidget {
++  const _QueuedRideBadge();
++
++  @override
++  Widget build(BuildContext context) {
++    return Selector<DriverController, RideModel?>(
++      selector: (_, controller) => controller.queuedRide,
++      builder: (context, ride, _) {
++        if (ride == null) return const SizedBox.shrink();
++        return _DriverGlassSurface(
++          borderRadius: BorderRadius.circular(18),
++          elevation: 8,
++          child: Padding(
++            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
++            child: Row(
++              mainAxisSize: MainAxisSize.min,
++              children: [
++                const Icon(Icons.playlist_add_check_rounded, size: 20),
++                const SizedBox(width: 8),
++                Expanded(
++                  child: Text(
++                    'Próxima corrida reservada',
++                    maxLines: 1,
++                    overflow: TextOverflow.ellipsis,
++                    style: TextStyle(
++                      color: AppTheme.textColor(context),
++                      fontSize: 13,
++                      fontWeight: FontWeight.w600,
++                    ),
++                  ),
++                ),
++              ],
++            ),
++          ),
++        );
++      },
++    );
++  }
++}
++
+ class _IncomingRidePresentation extends StatelessWidget {
+   const _IncomingRidePresentation();
+ 
+@@ -1230,7 +1287,7 @@
+             return Stack(
+               fit: StackFit.expand,
+               children: [
+-                const _IncomingRideBackdrop(),
++                const _IncomingRideRealMap(),
+                 if (!compact)
+                   Positioned(
+                     top: verticalPadding,
+@@ -1261,6 +1318,98 @@
+   }
+ }
+ 
++class _IncomingRideRealMap extends StatelessWidget {
++  const _IncomingRideRealMap();
++
++  @override
++  Widget build(BuildContext context) {
++    return Selector<DriverController, _IncomingOfferMapSnapshot>(
++      selector: (_, controller) => _IncomingOfferMapSnapshot(
++        pickup: controller.incomingOfferPickup,
++        destination: controller.incomingOfferDestination,
++        driver: controller.currentPosition == null
++            ? null
++            : LatLng(
++                controller.currentPosition!.lat,
++                controller.currentPosition!.lng,
++              ),
++        routePoints: controller.incomingOfferRoutePoints,
++        routeLoading: controller.incomingOfferRouteLoading,
++        routeError: controller.incomingOfferRouteError,
++        bearing: controller.vehicleBearing,
++      ),
++      builder: (context, map, _) {
++        if (map.pickup == null || map.destination == null) {
++          return const _IncomingRideBackdrop();
++        }
++        return RepaintBoundary(
++          child: AppMapView(
++            currentPosition: map.pickup,
++            destination: map.destination,
++            routePoints: map.routePoints,
++            showRoute: map.routePoints.length >= 2,
++            label: map.routeLoading
++                ? 'Calculando rotas reais'
++                : map.routeError,
++            vehiclePosition: map.driver,
++            vehicleBearing: map.bearing,
++            showVehicleMarker: map.driver != null,
++            showPickupMarker: true,
++            showDestinationMarker: true,
++            navigationMode: false,
++            useNavigationStyle: false,
++            followVehicle: false,
++            is3D: true,
++            bottomPadding: 330,
++          ),
++        );
++      },
++    );
++  }
++}
++
++class _IncomingOfferMapSnapshot {
++  final LatLng? pickup;
++  final LatLng? destination;
++  final LatLng? driver;
++  final List<LatLng> routePoints;
++  final bool routeLoading;
++  final String? routeError;
++  final double bearing;
++
++  const _IncomingOfferMapSnapshot({
++    required this.pickup,
++    required this.destination,
++    required this.driver,
++    required this.routePoints,
++    required this.routeLoading,
++    required this.routeError,
++    required this.bearing,
++  });
++
++  @override
++  bool operator ==(Object other) =>
++      other is _IncomingOfferMapSnapshot &&
++      pickup == other.pickup &&
++      destination == other.destination &&
++      driver == other.driver &&
++      identical(routePoints, other.routePoints) &&
++      routeLoading == other.routeLoading &&
++      routeError == other.routeError &&
++      bearing == other.bearing;
++
++  @override
++  int get hashCode => Object.hash(
++        pickup,
++        destination,
++        driver,
++        identityHashCode(routePoints),
++        routeLoading,
++        routeError,
++        bearing,
++      );
++}
++
+ class _IncomingRideBackdrop extends StatelessWidget {
+   const _IncomingRideBackdrop();
+ 
+@@ -1455,6 +1604,7 @@
+   final bool started;
+   final bool ready;
+   final bool loading;
++  final bool queueMode;
+   final String? error;
+ 
+   const _IncomingOfferSnapshot({
+@@ -1464,6 +1614,7 @@
+     required this.started,
+     required this.ready,
+     required this.loading,
++    required this.queueMode,
+     required this.error,
+   });
+ 
+@@ -1476,6 +1627,7 @@
+           started == other.started &&
+           ready == other.ready &&
+           loading == other.loading &&
++          queueMode == other.queueMode &&
+           error == other.error;
+ 
+   @override
+@@ -1485,6 +1637,7 @@
+         started,
+         ready,
+         loading,
++        queueMode,
+         error,
+       );
+ }
+@@ -1549,6 +1702,7 @@
+         started: controller.offerCountdownStarted,
+         ready: controller.offerCanBeAccepted,
+         loading: controller.loading,
++        queueMode: controller.activeRide != null,
+         error: controller.error,
+       ),
+       builder: (context, snapshot, _) {
+@@ -1738,7 +1892,9 @@
+                         mainAxisSize: MainAxisSize.min,
+                         children: [
+                           Text(
+-                            'Nova chamada',
++                            snapshot.queueMode
++                                ? 'Próxima corrida'
++                                : 'Nova chamada',
+                             style: TextStyle(
+                               color: AppTheme.textColor(context),
+                               fontSize: widget.compact ? 16 : 17,
+@@ -2168,7 +2324,7 @@
+         enabled: widget.onPressed != null,
+         label: widget.ready
+             ? 'Aceitar corrida'
+-            : 'Sincronizando chamada',
++            : 'Preparando chamada',
+         child: SizedBox(
+           height: widget.compact ? 56 : 72,
+           child: Material(
+@@ -2235,7 +2391,7 @@
+                                 mainAxisSize: MainAxisSize.min,
+                                 children: [
+                                   Text(
+-                                    widget.ready ? 'Aceitar' : 'Sincronizando',
++                                    widget.started ? 'Aceitar' : 'Preparando',
+                                     style: TextStyle(
+                                       color: Colors.white,
+                                       fontSize: widget.compact ? 18 : 21,
+@@ -2245,7 +2401,7 @@
+                                   ),
+                                   SizedBox(height: widget.compact ? 3 : 5),
+                                   Text(
+-                                    widget.started ? '${seconds}s' : 'preparando',
++                                    widget.started ? '${seconds}s' : 'rota e chamada',
+                                     style: TextStyle(
+                                       color: Colors.white,
+                                       fontSize: widget.compact ? 12 : 14,
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/docs/HOTFIX_10_40_32_QUEUED_RIDES_REAL_OFFER_MAP.md RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/docs/HOTFIX_10_40_32_QUEUED_RIDES_REAL_OFFER_MAP.md
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/docs/HOTFIX_10_40_32_QUEUED_RIDES_REAL_OFFER_MAP.md	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/docs/HOTFIX_10_40_32_QUEUED_RIDES_REAL_OFFER_MAP.md	2026-07-29 14:46:30.643391733 +0000
+@@ -0,0 +1,109 @@
++# RiderX Hotfix 10.40.32 — mapa real da chamada e próxima corrida
++
++## Objetivo
++
++Este hotfix mantém o fluxo Mapbox oficial e sem rastro do 10.40.31 e corrige três pontos operacionais:
++
++1. a chamada recebida passa a usar mapa Mapbox real, com rota viária `motorista → embarque → destino`;
++2. o aceite pela ação da notificação deixa de depender da tela ou de uma nova leitura de GPS;
++3. um motorista com corrida A pode reservar exatamente uma corrida B, sem interromper A.
++
++## Modelo de fila
++
++O motorista pode ter, no máximo:
++
++- uma corrida ativa em `accepted`, `driver_arriving`, `driver_arrived` ou `in_progress`;
++- uma corrida futura em `queued`.
++
++A corrida B é calculada usando o destino de A como ponto de despacho. Ao concluir/cancelar A, B é promovida atomicamente para `driver_arriving`. Uma segunda corrida futura é recusada pelo banco, mesmo com dois toques ou dois aparelhos.
++
++Para pagamentos físicos, B só é promovida depois da confirmação do recebimento de A. Para pagamentos online já confirmados, a promoção ocorre na finalização.
++
++## Aceite pela notificação
++
++A RPC `accept_driver_offer_rpc` bloqueia motorista, oferta, solicitação e fila na mesma transação. Ela é idempotente: se a resposta HTTP for perdida ou a ação for tocada duas vezes, devolve a corrida já criada em vez de criar outra.
++
++O aplicativo:
++
++- restaura a ação após a sessão do Supabase ficar disponível;
++- aceita diretamente pelo `ride_offer_id`, antes de reler tela, oferta ou GPS;
++- usa o GPS mais recente apenas como melhoria, sem bloquear o aceite;
++- aplica timeout e reconcilia o estado pelo banco, evitando “sincronizando” infinito.
++
++## Mapa da chamada
++
++A tela da chamada livre usa `AppMapView`/Mapbox e duas rotas reais da Edge Function `route_directions`:
++
++- motorista até a origem;
++- origem até o destino.
++
++Os trechos são concatenados sem linha reta local. Se a rota viária não estiver disponível, a UI informa a indisponibilidade em vez de desenhar uma geometria falsa.
++
++Durante uma corrida A, a chamada B aparece em card compacto sobre a navegação para não desmontar a Activity/PlatformView Mapbox que está guiando A.
++
++## Acompanhamento do cliente B
++
++Enquanto B está em `queued`, o cliente recebe:
++
++- posição atual do motorista;
++- estado e coordenadas estritamente necessárias da corrida A;
++- trecho ainda não percorrido da polyline selecionada pela navegação nativa de A, inclusive após reroute;
++- trechos Mapbox restantes até o embarque de B.
++
++O destino de A é exibido como um quadrado intermediário. Nenhum nome, telefone, perfil ou outro dado do cliente A é retornado para B. O card e o acompanhamento persistente do sistema também reconhecem `queued`, mostrando motorista, veículo, distância e tempo total até B.
++
++Composição da rota:
++
++- antes do embarque em A: `motorista → origem A → destino A (quadrado) → origem B`;
++- durante A: `motorista → destino A (quadrado) → origem B`.
++
++## Cancelamento e promoção
++
++- B pode ser cancelada ainda em `queued`, sem taxa e sem falso evento de promoção.
++- Cancelar B não afeta A.
++- Cancelar A promove B e mantém o motorista online.
++- A promoção dispara Realtime e push para o cliente B.
++- A promoção após pagamento físico também é notificada.
++
++## Deploy
++
++Na raiz do projeto:
++
++```powershell
++npx supabase db push
++npx supabase functions deploy request_ride
++npx supabase functions deploy accept_ride
++npx supabase functions deploy finish_ride
++npx supabase functions deploy cancel_ride
++npx supabase functions deploy confirm_cash_payment
++npx supabase functions deploy confirm_driver_payment
++```
++
++Depois, recompilar os dois aplicativos porque há mudanças Flutter e Kotlin:
++
++```powershell
++cd apps\driver_app
++flutter clean
++flutter pub get
++flutter run
++
++cd ..\client_app
++flutter clean
++flutter pub get
++flutter run
++```
++
++## Matriz mínima de teste
++
++1. Motorista livre recebe chamada: mapa mostra motorista, origem, destino e polyline viária completa.
++2. Aceite pelo botão da notificação com app fechado: corrida entra em `driver_arriving` sem loading infinito.
++3. Toque duplo no aceite: apenas uma corrida é criada.
++4. Durante A, solicitar B perto do destino de A: motorista recebe a oferta.
++5. Aceitar B: A continua ativa e B fica `queued`.
++6. Tentar aceitar C: servidor bloqueia porque B já ocupa a única vaga futura.
++7. Cliente B vê A até o quadrado e depois a rota até seu embarque.
++8. Reroute em A: a polyline do cliente B é atualizada no próximo ciclo de sincronização.
++9. Finalizar A online: B é promovida imediatamente.
++10. Finalizar A física: B aguarda confirmação do recebimento e só então é promovida.
++11. Cancelar B: A continua normal e o motorista pode receber outra oferta.
++12. Cancelar A com B reservada: B é promovida e o motorista permanece online.
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/scripts/verify_hotfix_10_40_32.py RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/scripts/verify_hotfix_10_40_32.py
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/scripts/verify_hotfix_10_40_32.py	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/scripts/verify_hotfix_10_40_32.py	2026-07-29 14:46:31.203391759 +0000
+@@ -0,0 +1,138 @@
++from __future__ import annotations
++
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++
++PATHS = {
++    "migration": ROOT / "supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql",
++    "accept_edge": ROOT / "supabase/functions/accept_ride/index.ts",
++    "request_edge": ROOT / "supabase/functions/request_ride/index.ts",
++    "cancel_edge": ROOT / "supabase/functions/cancel_ride/index.ts",
++    "queue_helper": ROOT / "supabase/functions/_shared/queued_ride.ts",
++    "driver_controller": ROOT / "apps/driver_app/lib/controllers/driver_controller.dart",
++    "driver_page": ROOT / "apps/driver_app/lib/views/home/driver_operation_page.dart",
++    "driver_service": ROOT / "apps/driver_app/lib/services/ride_service.dart",
++    "driver_app": ROOT / "apps/driver_app/lib/app.dart",
++    "client_controller": ROOT / "apps/client_app/lib/controllers/ride_controller.dart",
++    "client_map": ROOT / "apps/client_app/lib/widgets/native_driver_tracking_map.dart",
++    "client_native": ROOT / "apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientRideMap.kt",
++    "client_page": ROOT / "apps/client_app/lib/views/home/client_home_page.dart",
++    "client_location": ROOT / "apps/client_app/lib/services/location_service.dart",
++    "client_tracking_activity": ROOT / "apps/client_app/lib/services/ride_tracking_activity_service.dart",
++    "report": ROOT / "docs/HOTFIX_10_40_32_QUEUED_RIDES_REAL_OFFER_MAP.md",
++    "marker": ROOT / "HOTFIX_10_40_32_APPLIED.txt",
++}
++
++for label, path in PATHS.items():
++    if not path.is_file():
++        raise SystemExit(f"Arquivo obrigatório ausente ({label}): {path.relative_to(ROOT)}")
++
++text = {label: path.read_text(encoding="utf-8") for label, path in PATHS.items()}
++
++checks = {
++    "status queued no banco": "'queued'" in text["migration"],
++    "trava de uma ativa": "uq_active_ride_per_driver" in text["migration"],
++    "trava de uma futura": "uq_queued_ride_per_driver" in text["migration"],
++    "âncora no destino atual": "driver_dispatch_anchor" in text["migration"],
++    "aceite atômico pela oferta": "accept_driver_offer_rpc" in text["migration"],
++    "aceite idempotente": "'idempotent', true" in text["migration"],
++    "promoção por trigger": "trg_promote_next_queued_ride" in text["migration"],
++    "pagamento físico bloqueia promoção": "new.payment_channel = 'physical'" in text["migration"],
++    "pagamento físico bloqueia nova oferta": "coalesce(r.payment_status, 'pending') <> 'paid'" in text["migration"] and "driver_has_queue_capacity" in text["migration"],
++    "RPC real do app sobrescrita": "refresh_driver_dynamic_offers_rpc" in text["migration"],
++    "RPC do cliente sanitiza A": "driver_current_ride" in text["migration"] and "driver_current_navigation_route" in text["migration"],
++    "RPCs não anônimas": "revoke all on function public.accept_driver_offer_rpc(uuid) from public, anon" in text["migration"],
++    "edge aceita offer id": "ride_offer_id" in text["accept_edge"] and "accept_driver_offer_rpc" in text["accept_edge"],
++    "push inclui coordenadas": "pickup_lat" in text["request_edge"] and "destination_lat" in text["request_edge"],
++    "promoção mantém online": ".update({ is_online: true" in text["queue_helper"],
++    "cancelamento restaura online": "onlineRecovery" in text["cancel_edge"] and ".update({ is_online: true" in text["cancel_edge"],
++    "cancelar B não gera falsa promoção": "cancelled_queued_ride" in text["cancel_edge"],
++    "driver mantém fila": "RideModel? queuedRide" in text["driver_controller"],
++    "driver continua assinando ofertas": "canReceiveNextRide" in text["driver_controller"],
++    "aceite com timeout": ".timeout(const Duration(seconds: 18))" in text["driver_controller"],
++    "recuperação idempotente": "_recoverAcceptedRequest" in text["driver_controller"],
++    "rota real da chamada": "_loadIncomingOfferRoute" in text["driver_controller"],
++    "sem fallback reto na chamada": text["driver_controller"].count("allowLocalFallback: false") >= 2,
++    "mapa real na apresentação": "class _IncomingRideRealMap" in text["driver_page"] and "AppMapView(" in text["driver_page"],
++    "card compacto durante A": "compact: true" in text["driver_page"] and "Próxima corrida" in text["driver_page"],
++    "notificação preservada até login": "_pendingNotificationData" in text["driver_app"],
++    "notificação repassa payload completo": "notificationData: Map<String, dynamic>.from(data)" in text["driver_app"] and "notificationData" in text["driver_controller"],
++    "aceite nativo ignora releitura e GPS": "As ações nativas não dependem" in text["driver_controller"] and "normalizedAction == 'accept'" in text["driver_controller"],
++    "serviço aceita parâmetros nomeados": "String? rideOfferId" in text["driver_service"],
++    "cliente entende queued": "queuedApproachWaypoint" in text["client_controller"],
++    "cliente usa rota selecionada de A": "RideNavigationRouteModel.fromMap" in text["client_controller"],
++    "cliente remove trecho já percorrido de A": "selectedSnapshot.remainingPoints" in text["client_controller"],
++    "cliente concatena trechos reais": "_buildQueuedDriverRoute" in text["client_controller"] and "allowLocalFallback: false" in text["client_controller"],
++    "waypoint enviado ao nativo": "intermediateStop" in text["client_map"],
++    "waypoint quadrado Kotlin": "createIntermediateSquareBitmap" in text["client_native"],
++    "texto da fila no cliente": "Motorista finalizando outra viagem" in text["client_controller"] and "O quadrado mostra" in text["client_page"],
++    "card do motorista visível em queued": "status == 'queued' || status == 'driver_arriving'" in text["client_page"],
++    "atividade persistente entende queued": "['queued', 'accepted', 'driver_arriving', 'driver_arrived']" in text["client_tracking_activity"] and "Motorista disponível em" in text["client_tracking_activity"],
++    "sem rastro reintroduzido": "traveledTrailPoints" not in text["client_native"],
++}
++
++failed = [name for name, passed in checks.items() if not passed]
++if failed:
++    raise SystemExit("Falhas estruturais:\n- " + "\n- ".join(failed))
++
++
++def validate_delimiters(source: str, label: str) -> None:
++    stack: list[tuple[str, int]] = []
++    pairs = {")": "(", "]": "[", "}": "{"}
++    state = "code"
++    quote = ""
++    triple = False
++    i = 0
++    while i < len(source):
++        ch = source[i]
++        nxt = source[i + 1] if i + 1 < len(source) else ""
++        if state == "code":
++            if ch == "/" and nxt == "/":
++                state = "line"; i += 2; continue
++            if ch == "/" and nxt == "*":
++                state = "block"; i += 2; continue
++            if ch in ("'", '"'):
++                quote = ch
++                triple = source[i:i + 3] == ch * 3
++                state = "string"
++                i += 3 if triple else 1
++                continue
++            if ch in "([{":
++                stack.append((ch, i))
++            elif ch in ")]}":
++                if not stack or stack[-1][0] != pairs[ch]:
++                    raise SystemExit(f"Delimitador inválido em {label}: {ch}@{i}")
++                stack.pop()
++        elif state == "line":
++            if ch == "\n": state = "code"
++        elif state == "block":
++            if ch == "*" and nxt == "/": state = "code"; i += 2; continue
++        elif state == "string":
++            if ch == "\\": i += 2; continue
++            if triple:
++                if source[i:i + 3] == quote * 3: state = "code"; i += 3; continue
++            elif ch == quote:
++                state = "code"
++        i += 1
++    if state not in ("code", "line"):
++        raise SystemExit(f"Comentário/string não encerrado em {label}: {state}")
++    if stack:
++        raise SystemExit(f"Delimitadores não fechados em {label}: {stack[-5:]}")
++
++for label in (
++    "driver_controller", "driver_page", "driver_service", "driver_app",
++    "client_controller", "client_map", "client_native", "client_page",
++    "client_location", "client_tracking_activity",
++):
++    validate_delimiters(text[label], label)
++
++migration = text["migration"]
++if migration.count("$$") != 22:
++    raise SystemExit(f"Migration com blocos $$ inesperados: {migration.count('$$')}")
++if migration.lower().count("create or replace function public.") != 11:
++    raise SystemExit("Quantidade inesperada de funções na migration 035.")
++if migration.lower().count("\n$$;") != 11:
++    raise SystemExit("Uma ou mais funções SQL não foram encerradas com $$;.")
++
++print(f"Hotfix 10.40.32 validado: {len(checks)} verificações estruturais aprovadas.")
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/_shared/queued_ride.ts RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/_shared/queued_ride.ts
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/_shared/queued_ride.ts	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/_shared/queued_ride.ts	2026-07-29 14:25:20.395333123 +0000
+@@ -0,0 +1,61 @@
++import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
++import { sendPushToUsers } from './push.ts';
++
++export async function notifyPromotedQueuedRide(
++  admin: SupabaseClient,
++  driverId: string | null | undefined,
++  previousRideId: string | null | undefined,
++  activatedAfterIso: string,
++) {
++  const normalizedDriverId = String(driverId ?? '').trim();
++  if (!normalizedDriverId) {
++    return { promoted: false, reason: 'driver_missing' };
++  }
++
++  let query = admin
++    .from('rides')
++    .select('id, ride_request_id, client_id, status, activated_at')
++    .eq('driver_id', normalizedDriverId)
++    .eq('status', 'driver_arriving')
++    .gte('activated_at', activatedAfterIso)
++    .order('activated_at', { ascending: false })
++    .limit(1);
++
++  const previous = String(previousRideId ?? '').trim();
++  if (previous) query = query.neq('id', previous);
++
++  const { data: ride, error } = await query.maybeSingle();
++  if (error) throw error;
++  if (!ride?.id || !ride?.client_id) {
++    return { promoted: false, reason: 'queue_empty' };
++  }
++
++  // O cancelamento seguro legado coloca o motorista offline depois do update
++  // da corrida. Como B foi promovida, o estado final correto continua online.
++  const { error: onlineError } = await admin
++    .from('drivers')
++    .update({ is_online: true, updated_at: new Date().toISOString() })
++    .eq('id', normalizedDriverId)
++    .eq('approval_status', 'approved');
++  if (onlineError) throw onlineError;
++
++  const push = await sendPushToUsers(
++    [{ userId: String(ride.client_id), appType: 'client' }],
++    {
++      eventType: 'queued_ride_promoted',
++      kind: 'ride_update',
++      title: 'Motorista a caminho',
++      body: 'A viagem anterior terminou e o motorista agora segue para o seu embarque.',
++      data: {
++        ride_id: String(ride.id),
++        ride_request_id: String(ride.ride_request_id ?? ''),
++        screen: 'active_ride',
++        status: 'driver_arriving',
++        queued: false,
++      },
++      idempotencyKey: `ride:${String(ride.id)}:queue_promoted`,
++    },
++  );
++
++  return { promoted: true, ride_id: String(ride.id), push };
++}
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/accept_ride/index.ts RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/accept_ride/index.ts
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/accept_ride/index.ts	2026-07-23 14:02:30.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/accept_ride/index.ts	2026-07-29 13:36:29.491197889 +0000
+@@ -10,25 +10,50 @@
+   try {
+     const { supabase, user } = await assertUser(req);
+     const body = await req.json().catch(() => ({}));
++    const offerId = String(body.ride_offer_id ?? '').trim();
++    const requestIdFromBody = String(body.ride_request_id ?? '').trim();
+ 
+-    const { data, error } = await supabase.rpc('accept_ride_rpc', { p_ride_request_id: body.ride_request_id });
++    const rpc = offerId
++      ? supabase.rpc('accept_driver_offer_rpc', { p_ride_offer_id: offerId })
++      : supabase.rpc('accept_ride_rpc', { p_ride_request_id: requestIdFromBody });
++    const { data, error } = await rpc;
+ 
+     if (error) return json({ error: error.message }, 400, corsHeaders);
+-    const requestId = String(data?.ride_request?.id ?? body.ride_request_id ?? '');
++
++    const queued = data?.queued === true || data?.ride?.status === 'queued';
++    const requestId = String(data?.ride_request?.id ?? requestIdFromBody);
+     const rideId = String(data?.ride?.id ?? '');
+     const clientId = String(data?.ride_request?.client_id ?? data?.ride?.client_id ?? '');
+-    const push = clientId ? await sendPushToUsers(
+-      [{ userId: clientId, appType: 'client' }],
+-      {
+-        eventType: 'ride_accepted', kind: 'ride_update', title: 'Motorista encontrado',
+-        body: 'Seu motorista aceitou e já está a caminho.',
+-        data: { ride_request_id: requestId, ride_id: rideId, screen: 'active_ride', status: 'driver_arriving' },
+-        idempotencyKey: `ride:${rideId || requestId}:accepted`,
+-      },
+-    ) : { sent: 0, failed: 0, skipped: 0 };
++    const status = queued ? 'queued' : 'driver_arriving';
++    const push = clientId
++      ? await sendPushToUsers(
++          [{ userId: clientId, appType: 'client' }],
++          {
++            eventType: queued ? 'ride_queued' : 'ride_accepted',
++            kind: 'ride_update',
++            title: queued ? 'Motorista reservado' : 'Motorista encontrado',
++            body: queued
++              ? 'O motorista concluirá a viagem atual e seguirá para o seu embarque.'
++              : 'Seu motorista aceitou e já está a caminho.',
++            data: {
++              ride_request_id: requestId,
++              ride_id: rideId,
++              screen: 'active_ride',
++              status,
++              queued,
++            },
++            idempotencyKey: `ride:${rideId || requestId}:${status}`,
++          },
++        )
++      : { sent: 0, failed: 0, skipped: 0 };
++
+     return json({ ok: true, user_id: user.id, data, push }, 200, corsHeaders);
+   } catch (error) {
+     if (error instanceof Response) return error;
+-    return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500, corsHeaders);
++    return json(
++      { error: error instanceof Error ? error.message : 'Erro inesperado.' },
++      500,
++      corsHeaders,
++    );
+   }
+ });
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/cancel_ride/index.ts RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/cancel_ride/index.ts
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/cancel_ride/index.ts	2026-07-23 16:36:16.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/cancel_ride/index.ts	2026-07-29 14:43:05.719382278 +0000
+@@ -3,6 +3,7 @@
+ import { assertUser, createAdminClient, json } from '../_shared/client.ts';
+ import { rideRecipients, sendPushToUsers } from '../_shared/push.ts';
+ import { refundRideRequestPayment } from '../_shared/payment_refund.ts';
++import { notifyPromotedQueuedRide } from '../_shared/queued_ride.ts';
+ 
+ serve(async (req) => {
+   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+@@ -11,11 +12,27 @@
+   try {
+     const { supabase, user } = await assertUser(req);
+     const body = await req.json().catch(() => ({}));
++    const operationStartedAt = new Date(Date.now() - 5_000).toISOString();
+ 
+     const recipients = await rideRecipients(body.ride_id ?? null, body.ride_request_id ?? null);
+     const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
+     const isAdmin = profile?.role === 'admin';
+     const admin = createAdminClient();
++    const targetRideId = String(body.ride_id ?? '').trim();
++    const targetRequestId = String(body.ride_request_id ?? '').trim();
++    let rideBeforeCancellation: { id?: string; driver_id?: string; status?: string } | null = null;
++    if (targetRideId || targetRequestId) {
++      let beforeQuery = admin
++        .from('rides')
++        .select('id, driver_id, status')
++        .limit(1);
++      beforeQuery = targetRideId
++        ? beforeQuery.eq('id', targetRideId)
++        : beforeQuery.eq('ride_request_id', targetRequestId);
++      const { data: rideBefore, error: rideBeforeError } = await beforeQuery.maybeSingle();
++      if (rideBeforeError) throw rideBeforeError;
++      rideBeforeCancellation = rideBefore;
++    }
+     const result = isAdmin && body.ride_id
+       ? await supabase.rpc('admin_cancel_ride_secure_rpc', {
+           p_ride_id: body.ride_id,
+@@ -55,6 +72,72 @@
+     const refreshedRequest = requestId
+       ? (await admin.from('ride_requests').select('*').eq('id', requestId).maybeSingle()).data
+       : null;
++    let queuePromotion: Record<string, unknown> | null = null;
++    const cancelledRideId = String(data?.ride?.id ?? body.ride_id ?? '');
++    let affectedDriverId = String(
++      data?.ride?.driver_id ?? rideBeforeCancellation?.driver_id ?? '',
++    ).trim();
++    try {
++      if (!affectedDriverId && cancelledRideId) {
++        const { data: cancelledRide } = await admin
++          .from('rides')
++          .select('driver_id')
++          .eq('id', cancelledRideId)
++          .maybeSingle();
++        affectedDriverId = String(cancelledRide?.driver_id ?? '').trim();
++      }
++      queuePromotion = rideBeforeCancellation?.status === 'queued'
++        ? { promoted: false, reason: 'cancelled_queued_ride' }
++        : await notifyPromotedQueuedRide(
++            admin,
++            affectedDriverId,
++            cancelledRideId,
++            operationStartedAt,
++          );
++    } catch (queueError) {
++      console.error('[RiderX 10.40.32] queued ride cancellation promotion push', queueError);
++      queuePromotion = {
++        promoted: false,
++        error: queueError instanceof Error ? queueError.message : String(queueError),
++      };
++    }
++
++    // O cancelamento legado do motorista força is_online=false. Quando ainda
++    // existe A (B cancelada) ou B já foi promovida (A cancelada), o motorista
++    // deve continuar operacional e recebendo localização/ofertas.
++    let onlineRecovery: Record<string, unknown> | null = null;
++    if (affectedDriverId) {
++      try {
++        const { data: remainingRide, error: remainingRideError } = await admin
++          .from('rides')
++          .select('id')
++          .eq('driver_id', affectedDriverId)
++          .in('status', ['accepted', 'driver_arriving', 'driver_arrived', 'in_progress'])
++          .limit(1)
++          .maybeSingle();
++        if (remainingRideError) throw remainingRideError;
++        if (remainingRide?.id) {
++          const { error: onlineError } = await admin
++            .from('drivers')
++            .update({ is_online: true, updated_at: new Date().toISOString() })
++            .eq('id', affectedDriverId)
++            .eq('approval_status', 'approved');
++          if (onlineError) throw onlineError;
++          onlineRecovery = { restored: true, active_ride_id: String(remainingRide.id) };
++        } else {
++          onlineRecovery = { restored: false, reason: 'no_remaining_active_ride' };
++        }
++      } catch (onlineRecoveryError) {
++        console.error('[RiderX 10.40.32] driver online recovery', onlineRecoveryError);
++        onlineRecovery = {
++          restored: false,
++          error: onlineRecoveryError instanceof Error
++            ? onlineRecoveryError.message
++            : String(onlineRecoveryError),
++        };
++      }
++    }
++
+     const rideKey = String(body.ride_id ?? body.ride_request_id ?? 'unknown');
+     const destination = [] as Array<{ userId: string; appType: 'client' | 'driver' }>;
+     if (recipients.clientId && recipients.clientId !== user.id) destination.push({ userId: recipients.clientId, appType: 'client' });
+@@ -73,6 +156,8 @@
+         ride_request: refreshedRequest ?? data?.ride_request,
+         refund,
+       },
++      queuePromotion,
++      onlineRecovery,
+       push,
+     }, 200, corsHeaders);
+   } catch (error) {
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/confirm_cash_payment/index.ts RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/confirm_cash_payment/index.ts
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/confirm_cash_payment/index.ts	2026-07-23 14:02:18.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/confirm_cash_payment/index.ts	2026-07-29 14:05:27.463278081 +0000
+@@ -1,7 +1,8 @@
+ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+ import { corsHeaders } from '../_shared/cors.ts';
+-import { assertUser, json } from '../_shared/client.ts';
++import { assertUser, createAdminClient, json } from '../_shared/client.ts';
+ import { rideRecipients, sendPushToUsers } from '../_shared/push.ts';
++import { notifyPromotedQueuedRide } from '../_shared/queued_ride.ts';
+ 
+ serve(async (req) => {
+   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+@@ -10,9 +11,26 @@
+     const { supabase } = await assertUser(req);
+     const body = await req.json().catch(() => ({}));
+     const rideId = String(body.ride_id ?? '');
++    const operationStartedAt = new Date(Date.now() - 5_000).toISOString();
+     const { data, error } = await supabase.rpc('confirm_cash_payment_rpc', { p_ride_id: rideId });
+     if (error) return json({ error: error.message }, 400, corsHeaders);
+ 
++    const admin = createAdminClient();
++    const { data: paidRide } = await admin
++      .from('rides')
++      .select('driver_id')
++      .eq('id', rideId)
++      .maybeSingle();
++    const queuePromotion = await notifyPromotedQueuedRide(
++      admin,
++      paidRide?.driver_id ?? null,
++      rideId,
++      operationStartedAt,
++    ).catch((queueError) => ({
++      promoted: false,
++      error: queueError instanceof Error ? queueError.message : String(queueError),
++    }));
++
+     const recipients = await rideRecipients(rideId, null);
+     const push = recipients.clientId
+       ? await sendPushToUsers([{ userId: recipients.clientId, appType: 'client' }], {
+@@ -24,7 +42,7 @@
+           idempotencyKey: `payment:${rideId}:cash:paid`,
+         })
+       : null;
+-    return json({ data, push }, 200, corsHeaders);
++    return json({ data, queuePromotion, push }, 200, corsHeaders);
+   } catch (error) {
+     if (error instanceof Response) return error;
+     return json({ error: error instanceof Error ? error.message : 'Erro ao confirmar o dinheiro.' }, 500, corsHeaders);
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/confirm_driver_payment/index.ts RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/confirm_driver_payment/index.ts
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/confirm_driver_payment/index.ts	2026-07-23 16:52:34.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/confirm_driver_payment/index.ts	2026-07-29 14:05:27.463278081 +0000
+@@ -1,7 +1,8 @@
+ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+ import { corsHeaders } from '../_shared/cors.ts';
+-import { assertUser, json } from '../_shared/client.ts';
++import { assertUser, createAdminClient, json } from '../_shared/client.ts';
+ import { rideRecipients, sendPushToUsers } from '../_shared/push.ts';
++import { notifyPromotedQueuedRide } from '../_shared/queued_ride.ts';
+ 
+ serve(async (req) => {
+   if (req.method === 'OPTIONS') {
+@@ -14,6 +15,7 @@
+   try {
+     const { supabase, user } = await assertUser(req);
+     const body = await req.json().catch(() => ({}));
++    const operationStartedAt = new Date(Date.now() - 5_000).toISOString();
+     const rideId = String(body.ride_id ?? '').trim();
+     if (!rideId) {
+       return json({ error: 'Informe a corrida.' }, 400, corsHeaders);
+@@ -26,6 +28,22 @@
+     });
+     if (error) return json({ error: error.message }, 400, corsHeaders);
+ 
++    const admin = createAdminClient();
++    const { data: paidRide } = await admin
++      .from('rides')
++      .select('driver_id')
++      .eq('id', rideId)
++      .maybeSingle();
++    const queuePromotion = await notifyPromotedQueuedRide(
++      admin,
++      paidRide?.driver_id ?? null,
++      rideId,
++      operationStartedAt,
++    ).catch((queueError) => ({
++      promoted: false,
++      error: queueError instanceof Error ? queueError.message : String(queueError),
++    }));
++
+     const recipients = await rideRecipients(rideId, null);
+     const destinations = [
+       recipients.clientId
+@@ -58,7 +76,7 @@
+       idempotencyKey: `payment:${rideId}:driver-physical:paid`,
+     });
+ 
+-    return json({ ok: true, data, push }, 200, corsHeaders);
++    return json({ ok: true, data, queuePromotion, push }, 200, corsHeaders);
+   } catch (error) {
+     if (error instanceof Response) return error;
+     return json({
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/finish_ride/index.ts RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/finish_ride/index.ts
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/finish_ride/index.ts	2026-07-24 16:57:34.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/finish_ride/index.ts	2026-07-29 14:05:27.463278081 +0000
+@@ -3,6 +3,7 @@
+ import { assertUser, createAdminClient, json } from '../_shared/client.ts';
+ import { rideRecipients, sendPushToUsers } from '../_shared/push.ts';
+ import { ensureDriverTransfer } from '../_shared/stripe_connect.ts';
++import { notifyPromotedQueuedRide } from '../_shared/queued_ride.ts';
+ 
+ serve(async (req) => {
+   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+@@ -11,6 +12,7 @@
+   try {
+     const { supabase, user } = await assertUser(req);
+     const body = await req.json().catch(() => ({}));
++    const operationStartedAt = new Date(Date.now() - 5_000).toISOString();
+ 
+     const { data, error } = await supabase.rpc('finish_ride_rpc', {
+       p_ride_id: body.ride_id,
+@@ -24,13 +26,23 @@
+ 
+     if (error) return json({ error: error.message }, 400, corsHeaders);
+     const rideId = String(data?.ride?.id ?? body.ride_id ?? '');
++    const admin = createAdminClient();
++    let finishedDriverId = String(data?.ride?.driver_id ?? '').trim();
++    if (!finishedDriverId && rideId) {
++      const { data: finishedRide } = await admin
++        .from('rides')
++        .select('driver_id')
++        .eq('id', rideId)
++        .maybeSingle();
++      finishedDriverId = String(finishedRide?.driver_id ?? '').trim();
++    }
+ 
+     // Finishing the ride must never be rolled back by a transient Stripe error.
+     // The transfer is idempotent and remains retryable in driver_transfers.
+     let transfer: Record<string, unknown> | null = null;
+     if (rideId) {
+       try {
+-        transfer = await ensureDriverTransfer(createAdminClient(), rideId);
++        transfer = await ensureDriverTransfer(admin, rideId);
+       } catch (transferError) {
+         console.error('[RiderX Connect 10.20] transfer after finish', transferError);
+         transfer = {
+@@ -41,6 +53,22 @@
+       }
+     }
+ 
++    let queuePromotion: Record<string, unknown> | null = null;
++    try {
++      queuePromotion = await notifyPromotedQueuedRide(
++        admin,
++        finishedDriverId || null,
++        rideId,
++        operationStartedAt,
++      );
++    } catch (queueError) {
++      console.error('[RiderX 10.40.32] queued ride promotion push', queueError);
++      queuePromotion = {
++        promoted: false,
++        error: queueError instanceof Error ? queueError.message : String(queueError),
++      };
++    }
++
+     const recipients = await rideRecipients(rideId, null);
+     const destination = [
+       ifClient(recipients.clientId),
+@@ -63,7 +91,7 @@
+       },
+       idempotencyKey: `ride:${rideId}:completed`,
+     });
+-    return json({ ok: true, user_id: user.id, data, transfer, push }, 200, corsHeaders);
++    return json({ ok: true, user_id: user.id, data, transfer, queuePromotion, push }, 200, corsHeaders);
+   } catch (error) {
+     if (error instanceof Response) return error;
+     return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500, corsHeaders);
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/request_ride/index.ts RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/request_ride/index.ts
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/functions/request_ride/index.ts	2026-07-27 12:32:44.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/functions/request_ride/index.ts	2026-07-29 13:36:30.083197917 +0000
+@@ -141,7 +141,11 @@
+                   ride_offer_id: offer.offerId,
+                   screen: "ride_offer",
+                   pickup_address: data?.ride_request?.pickup_address ?? "",
++                  pickup_lat: data?.ride_request?.pickup_lat ?? null,
++                  pickup_lng: data?.ride_request?.pickup_lng ?? null,
+                   destination_address: data?.ride_request?.destination_address ?? "",
++                  destination_lat: data?.ride_request?.destination_lat ?? null,
++                  destination_lng: data?.ride_request?.destination_lng ?? null,
+                   estimated_price: data?.ride_request?.estimated_price ?? 0,
+                   estimated_distance_km: data?.ride_request?.estimated_distance_km ?? 0,
+                   estimated_duration_min: data?.ride_request?.estimated_duration_min ?? 0,
+diff -ruN '--exclude=CHANGES_HOTFIX_10_40_32.patch' '--exclude=*.zip' RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql
+--- RiderX_Projeto_Raiz_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail/supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_Projeto_Raiz_Hotfix_10_40_32_Queued_Rides_Real_Offer_Map/supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql	2026-07-29 14:32:38.527353339 +0000
+@@ -0,0 +1,1230 @@
++-- RiderX Hotfix 10.40.32
++-- 1) Aceite por notificacao atomico, sem depender da tela de apresentacao.
++-- 2) Um motorista pode manter uma corrida ativa e reservar exatamente uma proxima.
++-- 3) O cliente da corrida reservada acompanha o trecho atual do motorista e o
++--    deslocamento futuro ate o seu embarque.
++
++create extension if not exists postgis;
++create extension if not exists pgcrypto;
++
++alter table public.ride_requests
++  add column if not exists queued_behind_ride_id uuid references public.rides(id) on delete set null,
++  add column if not exists queued_at timestamptz,
++  add column if not exists activated_at timestamptz;
++
++alter table public.rides
++  add column if not exists queued_behind_ride_id uuid references public.rides(id) on delete set null,
++  add column if not exists queued_at timestamptz,
++  add column if not exists activated_at timestamptz;
++
++alter table public.ride_requests drop constraint if exists ride_requests_status_check;
++alter table public.ride_requests
++  add constraint ride_requests_status_check
++  check (status in (
++    'awaiting_payment', 'searching', 'queued', 'accepted', 'driver_arriving',
++    'driver_arrived', 'in_progress', 'completed', 'cancelled', 'expired'
++  ));
++
++alter table public.rides drop constraint if exists rides_status_check;
++alter table public.rides
++  add constraint rides_status_check
++  check (status in (
++    'queued', 'accepted', 'driver_arriving', 'driver_arrived',
++    'in_progress', 'completed', 'cancelled'
++  ));
++
++drop index if exists public.uq_active_ride_request_per_client;
++create unique index uq_active_ride_request_per_client
++  on public.ride_requests(client_id)
++  where status in (
++    'awaiting_payment', 'searching', 'queued', 'accepted', 'driver_arriving',
++    'driver_arrived', 'in_progress'
++  );
++
++-- Mantem a regra antiga para a corrida em execucao e cria uma segunda trava
++-- separada para a unica corrida reservada.
++drop index if exists public.uq_active_ride_per_driver;
++create unique index uq_active_ride_per_driver
++  on public.rides(driver_id)
++  where status in ('accepted','driver_arriving','driver_arrived','in_progress');
++
++create unique index if not exists uq_queued_ride_per_driver
++  on public.rides(driver_id)
++  where status = 'queued';
++
++-- Uma corrida reservada ainda pode ser cancelada normalmente por cliente ou
++-- motorista, sempre sem taxa antes de ser promovida para driver_arriving.
++update public.ride_cancellation_reasons
++set allowed_statuses = array_append(allowed_statuses, 'queued')
++where active
++  and allowed_statuses && array[
++    'awaiting_payment', 'searching', 'accepted', 'driver_arriving'
++  ]::text[]
++  and not ('queued' = any(allowed_statuses));
++
++create index if not exists idx_rides_queue_promotion
++  on public.rides(driver_id, queued_at, created_at)
++  where status = 'queued';
++
++create index if not exists idx_ride_requests_queue_parent
++  on public.ride_requests(queued_behind_ride_id)
++  where status = 'queued';
++
++-- O ponto de despacho de uma proxima corrida e o destino da corrida atual.
++-- Para um motorista livre continua sendo a posicao GPS atual.
++create or replace function public.driver_dispatch_anchor(p_driver_id uuid)
++returns geography(Point, 4326)
++language sql
++stable
++security definer
++set search_path = public, extensions
++as $$
++  select coalesce(
++    (
++      select st_setsrid(st_makepoint(r.destination_lng, r.destination_lat), 4326)::geography
++      from public.rides r
++      where r.driver_id = p_driver_id
++        and (
++          r.status in ('accepted','driver_arriving','driver_arrived','in_progress')
++          or (
++            r.status = 'completed'
++            and r.payment_channel = 'physical'
++            and coalesce(r.payment_status, 'pending') <> 'paid'
++          )
++        )
++        and r.destination_lat is not null
++        and r.destination_lng is not null
++      order by case when r.status = 'completed' then 1 else 0 end, r.created_at desc
++      limit 1
++    ),
++    d.current_location,
++    case
++      when d.current_lat is not null and d.current_lng is not null
++      then st_setsrid(st_makepoint(d.current_lng, d.current_lat), 4326)::geography
++      else null
++    end
++  )
++  from public.drivers d
++  where d.id = p_driver_id;
++$$;
++
++create or replace function public.driver_has_queue_capacity(p_driver_id uuid)
++returns boolean
++language sql
++stable
++security definer
++set search_path = public
++as $$
++  select not exists (
++    select 1
++    from public.rides r
++    where r.driver_id = p_driver_id
++      and (
++        r.status = 'queued'
++        or (
++          r.status = 'completed'
++          and r.payment_channel = 'physical'
++          and coalesce(r.payment_status, 'pending') <> 'paid'
++        )
++      )
++  );
++$$;
++
++-- Recalcula a distancia da oferta a partir do destino da corrida atual quando
++-- o motorista estiver ocupado. Isso evita oferecer B como se ele pudesse
++-- abandonar A no meio do percurso.
++create or replace function public.upsert_driver_offer_for_request(
++  p_driver_id uuid,
++  p_ride_request_id uuid
++)
++returns integer
++language plpgsql
++security definer
++set search_path = public, extensions
++as $$
++declare
++  v_driver public.drivers;
++  v_request public.ride_requests;
++  v_dispatch_location geography(Point, 4326);
++  v_pickup geography(Point, 4326);
++  v_distance numeric(10,2);
++  v_priority numeric(12,4) := 0;
++  v_existing_attempts integer := 0;
++  v_row_count integer := 0;
++begin
++  select * into v_driver
++  from public.drivers
++  where id = p_driver_id
++    and approval_status = 'approved'
++    and is_online = true
++  limit 1;
++  if not found or not public.driver_has_queue_capacity(v_driver.id) then
++    return 0;
++  end if;
++
++  select * into v_request
++  from public.ride_requests
++  where id = p_ride_request_id
++    and status = 'searching'
++    and coalesce(
++      search_expires_at,
++      coalesce(search_started_at, created_at) + interval '5 minutes'
++    ) > clock_timestamp()
++  limit 1;
++  if not found then return 0; end if;
++
++  if not public.driver_accepts_payment_option(
++    v_driver.id,
++    v_request.payment_method,
++    v_request.payment_timing,
++    v_request.payment_channel
++  ) then
++    return 0;
++  end if;
++
++  v_dispatch_location := public.driver_dispatch_anchor(v_driver.id);
++  v_pickup := coalesce(
++    v_request.pickup_location,
++    case when v_request.pickup_lat is not null and v_request.pickup_lng is not null
++      then st_setsrid(st_makepoint(v_request.pickup_lng, v_request.pickup_lat), 4326)::geography
++      else null
++    end
++  );
++  v_distance := case
++    when v_dispatch_location is not null and v_pickup is not null
++      then round((st_distance(v_dispatch_location, v_pickup) / 1000)::numeric, 2)
++    else null
++  end;
++
++  select coalesce(offer_attempts, 0) into v_existing_attempts
++  from public.ride_offers
++  where ride_request_id = p_ride_request_id
++    and driver_id = p_driver_id
++  limit 1;
++
++  v_priority :=
++    greatest(0, 200 - coalesce(v_distance, 80) * 4)
++    + least(
++      60,
++      greatest(
++        0,
++        extract(epoch from (
++          clock_timestamp() - coalesce(v_request.search_started_at, v_request.created_at, clock_timestamp())
++        )) / 5
++      )
++    )
++    + coalesce(v_driver.rating, 0) * 2
++    - coalesce(v_existing_attempts, 0) * 18;
++
++  insert into public.ride_offers(
++    ride_request_id, driver_id, status, distance_to_pickup_km,
++    sent_at, responded_at, snoozed_until, offer_attempts,
++    priority_score, visible_duration_seconds
++  ) values (
++    p_ride_request_id, p_driver_id, 'pending', v_distance,
++    clock_timestamp(), null, null, 0, v_priority, 15
++  )
++  on conflict (ride_request_id, driver_id) do update
++    set status = case
++          when public.ride_offers.status in ('accepted', 'rejected')
++            then public.ride_offers.status
++          else 'pending'
++        end,
++        distance_to_pickup_km = excluded.distance_to_pickup_km,
++        priority_score = excluded.priority_score,
++        visible_duration_seconds = excluded.visible_duration_seconds,
++        sent_at = case
++          when public.ride_offers.status in ('expired', 'cancelled')
++            then clock_timestamp()
++          else public.ride_offers.sent_at
++        end,
++        responded_at = case
++          when public.ride_offers.status in ('expired', 'cancelled') then null
++          else public.ride_offers.responded_at
++        end,
++        presented_at = case
++          when public.ride_offers.status in ('expired', 'cancelled') then null
++          else public.ride_offers.presented_at
++        end,
++        visible_until = case
++          when public.ride_offers.status in ('expired', 'cancelled') then null
++          else public.ride_offers.visible_until
++        end
++    where public.ride_offers.status <> 'accepted';
++
++  get diagnostics v_row_count = row_count;
++  return coalesce(v_row_count, 0);
++end;
++$$;
++
++create or replace function public.create_nearby_driver_offers(
++  p_ride_request_id uuid,
++  p_limit integer default 12
++)
++returns integer
++language plpgsql
++security definer
++set search_path = public, extensions
++as $$
++declare
++  v_request public.ride_requests;
++  v_pickup geography(Point, 4326);
++  v_radius_km numeric := 5;
++  v_driver record;
++  v_count integer := 0;
++  v_started timestamptz;
++  v_expires timestamptz;
++begin
++  select * into v_request
++  from public.ride_requests rr
++  where rr.id = p_ride_request_id
++    and rr.status = 'searching'
++  for update;
++  if not found then return 0; end if;
++
++  v_started := coalesce(v_request.search_started_at, v_request.created_at, clock_timestamp());
++  v_expires := coalesce(v_request.search_expires_at, v_started + interval '5 minutes');
++  if clock_timestamp() >= v_expires then
++    update public.ride_requests
++       set status = 'expired', updated_at = clock_timestamp()
++     where id = v_request.id and status = 'searching';
++    update public.ride_offers
++       set status = 'expired', responded_at = clock_timestamp()
++     where ride_request_id = v_request.id and status = 'pending';
++    return 0;
++  end if;
++
++  v_pickup := coalesce(
++    v_request.pickup_location,
++    case when v_request.pickup_lat is not null and v_request.pickup_lng is not null
++      then st_setsrid(st_makepoint(v_request.pickup_lng, v_request.pickup_lat), 4326)::geography
++      else null
++    end
++  );
++  if v_pickup is null then return 0; end if;
++
++  v_radius_km := public.ride_search_radius_km(v_started);
++  update public.ride_requests
++     set search_started_at = v_started,
++         search_expires_at = v_expires,
++         search_radius_km = v_radius_km,
++         updated_at = clock_timestamp()
++   where id = v_request.id;
++
++  for v_driver in
++    select d.id, public.driver_dispatch_anchor(d.id) as dispatch_location
++    from public.drivers d
++    where d.approval_status = 'approved'
++      and d.is_online = true
++      and coalesce(d.last_location_at, clock_timestamp()) > clock_timestamp() - interval '24 hours'
++      and public.driver_has_queue_capacity(d.id)
++    order by
++      case
++        when public.driver_dispatch_anchor(d.id) is null then 1
++        else 0
++      end,
++      case
++        when public.driver_dispatch_anchor(d.id) is null then null
++        else st_distance(public.driver_dispatch_anchor(d.id), v_pickup)
++      end
++    limit greatest(1, coalesce(p_limit, 12))
++  loop
++    if v_driver.dispatch_location is not null
++       and st_dwithin(v_driver.dispatch_location, v_pickup, v_radius_km * 1000) then
++      v_count := v_count + public.upsert_driver_offer_for_request(v_driver.id, v_request.id);
++    end if;
++  end loop;
++
++  return v_count;
++end;
++$$;
++
++-- O polling do motorista continua ativo durante A, mas para assim que B estiver
++-- reservada. A busca usa o destino de A como ancora espacial.
++create or replace function public.refresh_driver_available_offers_rpc()
++returns jsonb
++language plpgsql
++security definer
++set search_path = public, extensions
++as $$
++declare
++  v_driver public.drivers;
++  v_dispatch_location geography(Point, 4326);
++  v_req record;
++  v_created integer := 0;
++  v_total_created integer := 0;
++  v_offers jsonb := '[]'::jsonb;
++  v_message text := 'Procurando chamadas proximas.';
++begin
++  if auth.uid() is null then raise exception 'Usuario nao autenticado.'; end if;
++
++  select * into v_driver
++  from public.drivers d
++  where d.user_id = auth.uid()
++  limit 1;
++  if not found then raise exception 'Cadastro de motorista nao encontrado.'; end if;
++  if v_driver.approval_status <> 'approved' then raise exception 'Motorista nao aprovado.'; end if;
++  if v_driver.is_online is not true then
++    return jsonb_build_object(
++      'offers', '[]'::jsonb,
++      'created_offers_count', 0,
++      'pending_offers_count', 0,
++      'message', 'Motorista offline.',
++      'driver', to_jsonb(v_driver)
++    );
++  end if;
++
++  if not public.driver_has_queue_capacity(v_driver.id) then
++    update public.ride_offers
++       set status = 'expired', responded_at = coalesce(responded_at, clock_timestamp())
++     where driver_id = v_driver.id and status = 'pending';
++    return jsonb_build_object(
++      'offers', '[]'::jsonb,
++      'created_offers_count', 0,
++      'pending_offers_count', 0,
++      'message', 'Proxima corrida ja reservada.',
++      'driver', to_jsonb(v_driver)
++    );
++  end if;
++
++  v_dispatch_location := public.driver_dispatch_anchor(v_driver.id);
++  if v_dispatch_location is null then
++    return jsonb_build_object(
++      'offers', '[]'::jsonb,
++      'created_offers_count', 0,
++      'pending_offers_count', 0,
++      'message', 'Localizacao do motorista indisponivel.',
++      'driver', to_jsonb(v_driver)
++    );
++  end if;
++
++  for v_req in
++    select
++      rr.id,
++      public.ride_search_radius_km(coalesce(rr.search_started_at, rr.created_at)) as radius_km,
++      coalesce(
++        rr.pickup_location,
++        case when rr.pickup_lat is not null and rr.pickup_lng is not null
++          then st_setsrid(st_makepoint(rr.pickup_lng, rr.pickup_lat), 4326)::geography
++          else null
++        end
++      ) as pickup_location
++    from public.ride_requests rr
++    where rr.status = 'searching'
++      and rr.created_at > clock_timestamp() - interval '2 hours'
++      and coalesce(
++        rr.search_expires_at,
++        coalesce(rr.search_started_at, rr.created_at) + interval '5 minutes'
++      ) > clock_timestamp()
++    order by rr.created_at asc
++    limit 50
++  loop
++    if v_req.pickup_location is not null
++       and st_dwithin(
++         v_req.pickup_location,
++         v_dispatch_location,
++         coalesce(v_req.radius_km, 5) * 1000
++       ) then
++      v_created := public.upsert_driver_offer_for_request(v_driver.id, v_req.id);
++      v_total_created := v_total_created + coalesce(v_created, 0);
++    end if;
++  end loop;
++
++  select coalesce(jsonb_agg(x.offer_json order by x.queue_order), '[]'::jsonb)
++  into v_offers
++  from (
++    select
++      row_number() over (
++        order by
++          coalesce(ro.offer_attempts, 0),
++          coalesce(ro.priority_score, 0) desc,
++          coalesce(ro.distance_to_pickup_km, 9999),
++          rr.created_at
++      ) as queue_order,
++      to_jsonb(ro) || jsonb_build_object(
++        'ride_requests', to_jsonb(rr),
++        'queue_position', row_number() over (
++          order by
++            coalesce(ro.offer_attempts, 0),
++            coalesce(ro.priority_score, 0) desc,
++            coalesce(ro.distance_to_pickup_km, 9999),
++            rr.created_at
++        ),
++        'visible_seconds', coalesce(ro.visible_duration_seconds, 15)
++      ) as offer_json
++    from public.ride_offers ro
++    join public.ride_requests rr on rr.id = ro.ride_request_id
++    where ro.driver_id = v_driver.id
++      and ro.status = 'pending'
++      and rr.status = 'searching'
++      and coalesce(ro.snoozed_until, '-infinity'::timestamptz) <= clock_timestamp()
++      and coalesce(
++        rr.search_expires_at,
++        coalesce(rr.search_started_at, rr.created_at) + interval '5 minutes'
++      ) > clock_timestamp()
++    order by
++      coalesce(ro.offer_attempts, 0),
++      coalesce(ro.priority_score, 0) desc,
++      coalesce(ro.distance_to_pickup_km, 9999),
++      rr.created_at
++    limit 8
++  ) x;
++
++  if jsonb_array_length(v_offers) > 0 then
++    v_message := 'Chamada encontrada para agora ou para depois da corrida atual.';
++  end if;
++
++  return jsonb_build_object(
++    'offers', v_offers,
++    'created_offers_count', v_total_created,
++    'pending_offers_count', jsonb_array_length(v_offers),
++    'message', v_message,
++    'driver', to_jsonb(v_driver),
++    'dispatch_anchor', st_asgeojson(v_dispatch_location::geometry)::jsonb
++  );
++end;
++$$;
++
++
++-- RPC efetivamente consumida pelo app. Mantem a apresentacao por janela do
++-- Hotfix 10.35, mas usa a ancora futura e a capacidade de fila desta versao.
++create or replace function public.refresh_driver_dynamic_offers_rpc()
++returns jsonb
++language plpgsql
++security definer
++set search_path = public, extensions
++as $$
++declare
++  v_legacy jsonb;
++  v_driver public.drivers;
++  v_offers jsonb := '[]'::jsonb;
++  v_config jsonb;
++  v_count integer := 0;
++begin
++  v_legacy := public.refresh_driver_available_offers_rpc();
++
++  select * into v_driver
++  from public.drivers
++  where user_id = auth.uid()
++  limit 1;
++  if v_driver.id is null then
++    raise exception 'Cadastro de motorista nao encontrado.';
++  end if;
++  if v_driver.approval_status <> 'approved' then
++    raise exception 'Motorista nao aprovado.';
++  end if;
++
++  v_config := public.operation_config_for_region((
++    select sr.id
++    from public.service_regions sr
++    where sr.active
++      and sr.area is not null
++      and v_driver.current_lat is not null
++      and v_driver.current_lng is not null
++      and st_covers(
++        sr.area::geometry,
++        st_setsrid(st_makepoint(v_driver.current_lng, v_driver.current_lat), 4326)
++      )
++    order by sr.updated_at desc
++    limit 1
++  ));
++
++  if v_driver.is_online is not true then
++    return jsonb_build_object(
++      'offers', '[]'::jsonb,
++      'pending_offers_count', 0,
++      'created_offers_count', 0,
++      'operation_config', v_config,
++      'offer_visible_seconds', (v_config ->> 'offer_timeout_seconds')::integer,
++      'message', 'Motorista offline.',
++      'driver', to_jsonb(v_driver)
++    );
++  end if;
++
++  if not public.driver_has_queue_capacity(v_driver.id) then
++    return jsonb_build_object(
++      'offers', '[]'::jsonb,
++      'pending_offers_count', 0,
++      'created_offers_count', 0,
++      'operation_config', v_config,
++      'offer_visible_seconds', (v_config ->> 'offer_timeout_seconds')::integer,
++      'message', 'Proxima corrida ja reservada.',
++      'driver', to_jsonb(v_driver)
++    );
++  end if;
++
++  -- Somente apresentacoes realmente vencidas entram em pausa. Ofertas ainda
++  -- nao renderizadas continuam com presented_at/visible_until nulos.
++  update public.ride_offers ro
++     set snoozed_until = clock_timestamp() + make_interval(
++           secs => greatest(5, coalesce(ro.visible_duration_seconds, 15))
++         ),
++         presented_at = null,
++         visible_until = null,
++         offer_attempts = coalesce(ro.offer_attempts, 0) + 1,
++         responded_at = clock_timestamp(),
++         priority_score = greatest(0, coalesce(ro.priority_score, 0) - 25)
++   where ro.driver_id = v_driver.id
++     and ro.status = 'pending'
++     and ro.presented_at is not null
++     and coalesce(ro.visible_until, ro.presented_at) <= clock_timestamp();
++
++  select coalesce(jsonb_agg(item order by queue_position), '[]'::jsonb),
++         count(*)::integer
++    into v_offers, v_count
++  from (
++    select
++      row_number() over (
++        order by
++          coalesce(ro.offer_attempts, 0),
++          coalesce(ro.priority_score, 0) desc,
++          coalesce(ro.distance_to_pickup_km, 9999),
++          rr.created_at
++      ) as queue_position,
++      to_jsonb(ro) || jsonb_build_object(
++        'ride_requests', to_jsonb(rr),
++        'search_meta', public.dynamic_ride_search_meta(rr.id),
++        'queue_position', row_number() over (
++          order by
++            coalesce(ro.offer_attempts, 0),
++            coalesce(ro.priority_score, 0) desc,
++            coalesce(ro.distance_to_pickup_km, 9999),
++            rr.created_at
++        ),
++        'visible_seconds', ro.visible_duration_seconds,
++        'client', jsonb_build_object(
++          'name', split_part(coalesce(cp.name, 'Cliente'), ' ', 1),
++          'rating', coalesce(cr.average_rating, 0),
++          'ratings_count', coalesce(cr.ratings_count, 0)
++        )
++      ) as item
++    from public.ride_offers ro
++    join public.ride_requests rr on rr.id = ro.ride_request_id
++    left join public.profiles cp on cp.id = rr.client_id
++    left join lateral (
++      select
++        round(avg(r.rating)::numeric, 2) as average_rating,
++        count(*)::integer as ratings_count
++      from public.ratings r
++      where r.to_user_id = rr.client_id
++    ) cr on true
++    where ro.driver_id = v_driver.id
++      and ro.status = 'pending'
++      and rr.status = 'searching'
++      and coalesce(ro.snoozed_until, '-infinity'::timestamptz) <= clock_timestamp()
++      and (
++        ro.presented_at is null
++        or coalesce(ro.visible_until, ro.presented_at) > clock_timestamp()
++      )
++      and coalesce(
++        rr.search_expires_at,
++        rr.created_at + interval '5 minutes'
++      ) > clock_timestamp()
++      and coalesce(ro.distance_to_pickup_km, 0) <=
++          public.ride_search_radius_for_request(rr.id)
++    order by
++      coalesce(ro.offer_attempts, 0),
++      coalesce(ro.priority_score, 0) desc,
++      coalesce(ro.distance_to_pickup_km, 9999),
++      rr.created_at
++    limit 8
++  ) q;
++
++  return jsonb_build_object(
++    'offers', v_offers,
++    'pending_offers_count', v_count,
++    'created_offers_count', coalesce(
++      (v_legacy ->> 'created_offers_count')::integer,
++      0
++    ),
++    'operation_config', v_config,
++    'offer_visible_seconds', (v_config ->> 'offer_timeout_seconds')::integer,
++    'message', case
++      when v_count > 0 then 'Chamada pronta para ser apresentada ao motorista.'
++      else 'Procurando chamadas dentro das regioes atendidas.'
++    end,
++    'driver', to_jsonb(v_driver),
++    'dispatch_anchor', v_legacy -> 'dispatch_anchor'
++  );
++end;
++$$;
++
++-- Aceite por ID da oferta. O primeiro update abre a janela caso a acao tenha
++-- vindo diretamente da notificacao; o segundo update e validado pelos triggers
++-- de janela e compatibilidade ja existentes.
++create or replace function public.accept_driver_offer_rpc(p_ride_offer_id uuid)
++returns jsonb
++language plpgsql
++security definer
++set search_path = public, extensions
++as $$
++declare
++  v_user_id uuid := auth.uid();
++  v_driver public.drivers;
++  v_vehicle public.vehicles;
++  v_offer public.ride_offers;
++  v_request public.ride_requests;
++  v_active_ride public.rides;
++  v_queued_ride public.rides;
++  v_ride public.rides;
++  v_status text;
++  v_boarding_code text;
++  v_seconds integer;
++  v_now timestamptz := clock_timestamp();
++begin
++  if v_user_id is null then raise exception 'Usuario nao autenticado.'; end if;
++
++  select * into v_driver
++  from public.drivers
++  where user_id = v_user_id
++  for update;
++  if not found then raise exception 'Cadastro de motorista nao encontrado.'; end if;
++  if v_driver.approval_status <> 'approved' or v_driver.is_online is not true then
++    raise exception 'Motorista precisa estar aprovado e online.';
++  end if;
++
++  select * into v_offer
++  from public.ride_offers ro
++  where ro.id = p_ride_offer_id
++    and ro.driver_id = v_driver.id
++  for update;
++  if not found then
++    raise exception 'Oferta indisponivel para este motorista.';
++  end if;
++
++  -- Idempotencia real para toque duplo ou retorno HTTP perdido. Uma oferta ja
++  -- aceita pelo mesmo motorista devolve exatamente a corrida gravada.
++  if v_offer.status = 'accepted' then
++    select * into v_ride
++    from public.rides r
++    where r.ride_request_id = v_offer.ride_request_id
++      and r.driver_id = v_driver.id
++    order by r.created_at desc
++    limit 1;
++    if v_ride.id is null then
++      raise exception 'Oferta aceita sem corrida associada. Sincronize novamente.';
++    end if;
++    select * into v_request
++    from public.ride_requests rr
++    where rr.id = v_offer.ride_request_id;
++    select * into v_vehicle
++    from public.vehicles ve
++    where ve.id = v_ride.vehicle_id;
++    return jsonb_build_object(
++      'ride_request', to_jsonb(v_request),
++      'ride', to_jsonb(v_ride) - 'boarding_code',
++      'driver', to_jsonb(v_driver),
++      'vehicle', case when v_vehicle.id is null then null else to_jsonb(v_vehicle) end,
++      'queued', v_ride.status = 'queued',
++      'idempotent', true
++    );
++  end if;
++
++  if v_offer.status <> 'pending' then
++    raise exception 'Oferta indisponivel para este motorista.';
++  end if;
++
++  select * into v_request
++  from public.ride_requests rr
++  where rr.id = v_offer.ride_request_id
++  for update;
++  if not found or v_request.status <> 'searching' then
++    raise exception 'Corrida nao esta mais disponivel.';
++  end if;
++  if coalesce(v_request.search_expires_at, v_request.created_at + interval '5 minutes') <= v_now then
++    raise exception 'A busca desta corrida foi encerrada.';
++  end if;
++  if coalesce(v_offer.snoozed_until, '-infinity'::timestamptz) > v_now then
++    raise exception 'Esta chamada esta temporariamente pausada.';
++  end if;
++
++  select * into v_active_ride
++  from public.rides r
++  where r.driver_id = v_driver.id
++    and (
++      r.status in ('accepted','driver_arriving','driver_arrived','in_progress')
++      or (
++        r.status = 'completed'
++        and r.payment_channel = 'physical'
++        and coalesce(r.payment_status, 'pending') <> 'paid'
++      )
++    )
++  order by case when r.status = 'completed' then 1 else 0 end, r.created_at desc
++  limit 1
++  for update;
++
++  select * into v_queued_ride
++  from public.rides r
++  where r.driver_id = v_driver.id
++    and r.status = 'queued'
++  order by r.queued_at asc nulls last, r.created_at asc
++  limit 1
++  for update;
++
++  if v_active_ride.id is not null and v_queued_ride.id is not null then
++    raise exception 'Voce ja reservou a proxima corrida.';
++  end if;
++
++  select * into v_vehicle
++  from public.vehicles
++  where driver_id = v_driver.id
++    and coalesce(status, 'pending') in ('active','approved')
++  order by
++    case when coalesce(is_primary, false) then 0 else 1 end,
++    updated_at desc nulls last,
++    created_at desc
++  limit 1;
++  if not found then
++    raise exception 'Cadastre e aprove um veiculo antes de aceitar corridas.';
++  end if;
++
++  v_seconds := greatest(5, coalesce(v_offer.visible_duration_seconds, 15));
++  if v_offer.presented_at is null or v_offer.visible_until is null then
++    update public.ride_offers
++       set presented_at = v_now,
++           visible_until = v_now + make_interval(secs => v_seconds)
++     where id = v_offer.id
++     returning * into v_offer;
++  elsif v_offer.visible_until <= v_now then
++    raise exception 'O tempo desta chamada expirou.';
++  end if;
++
++  v_status := case when v_active_ride.id is null then 'driver_arriving' else 'queued' end;
++  v_boarding_code := lpad((floor(random() * 10000))::integer::text, 4, '0');
++
++  update public.ride_requests
++     set status = v_status,
++         selected_driver_id = v_driver.id,
++         accepted_at = coalesce(accepted_at, v_now),
++         queued_behind_ride_id = case when v_status = 'queued' then v_active_ride.id else null end,
++         queued_at = case when v_status = 'queued' then v_now else null end,
++         activated_at = case when v_status = 'queued' then null else v_now end,
++         state_version = coalesce(state_version, 0) + 1,
++         updated_at = v_now
++   where id = v_request.id
++   returning * into v_request;
++
++  update public.ride_offers
++     set status = case when id = v_offer.id then 'accepted' else 'expired' end,
++         responded_at = v_now
++   where ride_request_id = v_request.id
++     and status = 'pending';
++
++  -- Ao ocupar a unica vaga futura, limpa chamadas concorrentes desse motorista.
++  if v_status = 'queued' then
++    update public.ride_offers
++       set status = 'expired', responded_at = coalesce(responded_at, v_now)
++     where driver_id = v_driver.id
++       and id <> v_offer.id
++       and status = 'pending';
++  end if;
++
++  insert into public.rides (
++    ride_request_id, client_id, driver_id, vehicle_id,
++    pickup_address, pickup_lat, pickup_lng,
++    destination_address, destination_lat, destination_lng,
++    distance_km, duration_min, final_price,
++    payment_method, payment_status, vehicle_category,
++    boarding_code, status, last_status_at,
++    queued_behind_ride_id, queued_at, activated_at
++  ) values (
++    v_request.id, v_request.client_id, v_driver.id, v_vehicle.id,
++    v_request.pickup_address, v_request.pickup_lat, v_request.pickup_lng,
++    v_request.destination_address, v_request.destination_lat, v_request.destination_lng,
++    v_request.estimated_distance_km, v_request.estimated_duration_min, v_request.estimated_price,
++    v_request.payment_method, 'pending', v_request.vehicle_category,
++    v_boarding_code, v_status, v_now,
++    case when v_status = 'queued' then v_active_ride.id else null end,
++    case when v_status = 'queued' then v_now else null end,
++    case when v_status = 'queued' then null else v_now end
++  ) returning * into v_ride;
++
++  if v_driver.current_lat is not null and v_driver.current_lng is not null then
++    insert into public.ride_locations (ride_id, driver_id, lat, lng, location)
++    values (
++      v_ride.id, v_driver.id, v_driver.current_lat, v_driver.current_lng,
++      st_setsrid(st_makepoint(v_driver.current_lng, v_driver.current_lat), 4326)::geography
++    );
++  end if;
++
++  return jsonb_build_object(
++    'ride_request', to_jsonb(v_request),
++    'ride', to_jsonb(v_ride) - 'boarding_code',
++    'driver', to_jsonb(v_driver),
++    'vehicle', to_jsonb(v_vehicle),
++    'queued', v_status = 'queued',
++    'active_ride', case
++      when v_active_ride.id is null then null
++      else jsonb_build_object(
++        'id', v_active_ride.id,
++        'status', v_active_ride.status,
++        'destination_lat', v_active_ride.destination_lat,
++        'destination_lng', v_active_ride.destination_lng
++      )
++    end
++  );
++end;
++$$;
++
++create or replace function public.accept_ride_rpc(p_ride_request_id uuid)
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_driver_id uuid;
++  v_offer_id uuid;
++begin
++  select id into v_driver_id
++  from public.drivers
++  where user_id = auth.uid()
++  limit 1;
++  if v_driver_id is null then raise exception 'Cadastro de motorista nao encontrado.'; end if;
++
++  select ro.id into v_offer_id
++  from public.ride_offers ro
++  where ro.ride_request_id = p_ride_request_id
++    and ro.driver_id = v_driver_id
++    and ro.status = 'pending'
++  order by ro.sent_at desc
++  limit 1;
++  if v_offer_id is null then raise exception 'Oferta indisponivel para este motorista.'; end if;
++  return public.accept_driver_offer_rpc(v_offer_id);
++end;
++$$;
++
++-- Promove B automaticamente quando A termina ou e cancelada. O update em
++-- rides/ride_requests e recebido por Realtime nos dois aplicativos.
++create or replace function public.promote_next_queued_ride()
++returns trigger
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_next public.rides;
++  v_now timestamptz := clock_timestamp();
++begin
++  if new.status not in ('completed','cancelled') then
++    return new;
++  end if;
++
++  -- Cancelar somente B não pode derrubar o motorista enquanto A continua.
++  if old.status = 'queued' and new.status = 'cancelled' then
++    if exists (
++      select 1 from public.rides active
++      where active.driver_id = new.driver_id
++        and active.id <> new.id
++        and active.status in ('accepted','driver_arriving','driver_arrived','in_progress')
++    ) then
++      update public.drivers
++         set is_online = true, updated_at = v_now
++       where id = new.driver_id and approval_status = 'approved';
++    end if;
++    return new;
++  end if;
++
++  -- Uma corrida física concluída ainda pertence ao fluxo ativo até o motorista
++  -- confirmar o recebimento. B só é promovida após esse fechamento financeiro.
++  if new.status = 'completed'
++     and new.payment_channel = 'physical'
++     and coalesce(new.payment_status, 'pending') <> 'paid' then
++    return new;
++  end if;
++
++  if old.status not in ('accepted','driver_arriving','driver_arrived','in_progress')
++     and not (
++       old.status = 'completed'
++       and coalesce(old.payment_status, 'pending') <> 'paid'
++       and new.payment_status = 'paid'
++     ) then
++    return new;
++  end if;
++
++  select * into v_next
++  from public.rides r
++  where r.driver_id = new.driver_id
++    and r.status = 'queued'
++  order by r.queued_at asc nulls last, r.created_at asc
++  limit 1
++  for update skip locked;
++
++  if v_next.id is null then return new; end if;
++
++  update public.rides
++     set status = 'driver_arriving',
++         queued_behind_ride_id = null,
++         activated_at = v_now,
++         last_status_at = v_now,
++         state_version = coalesce(state_version, 0) + 1,
++         updated_at = v_now
++   where id = v_next.id;
++
++  update public.ride_requests
++     set status = 'driver_arriving',
++         queued_behind_ride_id = null,
++         activated_at = v_now,
++         state_version = coalesce(state_version, 0) + 1,
++         updated_at = v_now
++   where id = v_next.ride_request_id;
++
++  -- O cancelamento seguro antigo coloca o motorista offline ao cancelar A.
++  -- Como B já estava contratada, a promoção restaura o estado operacional.
++  update public.drivers
++     set is_online = true, updated_at = v_now
++   where id = new.driver_id and approval_status = 'approved';
++
++  return new;
++end;
++$$;
++
++drop trigger if exists trg_promote_next_queued_ride on public.rides;
++create trigger trg_promote_next_queued_ride
++after update of status, payment_status on public.rides
++for each row execute function public.promote_next_queued_ride();
++
++-- Estado do motorista: preserva A em ride e entrega B separadamente.
++create or replace function public.get_driver_active_ride_rpc()
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_user uuid := auth.uid();
++  v_driver public.drivers;
++  v_ride public.rides;
++  v_client public.profiles;
++  v_vehicle public.vehicles;
++  v_offer public.ride_offers;
++  v_queued public.rides;
++  v_queued_client public.profiles;
++  v_queued_vehicle public.vehicles;
++begin
++  if v_user is null then raise exception 'Usuario nao autenticado.'; end if;
++  select * into v_driver from public.drivers where user_id = v_user limit 1;
++  if not found then
++    return jsonb_build_object(
++      'driver', null, 'ride', null, 'client', null, 'vehicle', null,
++      'offer', null, 'queued_ride', null, 'queued_client', null,
++      'queued_vehicle', null
++    );
++  end if;
++
++  select * into v_ride
++  from public.rides
++  where driver_id = v_driver.id
++    and (
++      status in ('accepted','driver_arriving','driver_arrived','in_progress')
++      or (
++        status = 'completed'
++        and payment_channel = 'physical'
++        and coalesce(payment_status, 'pending') <> 'paid'
++      )
++    )
++  order by case when status = 'completed' then 1 else 0 end, created_at desc
++  limit 1;
++
++  if v_ride.client_id is not null then
++    select * into v_client from public.profiles where id = v_ride.client_id;
++  end if;
++  if v_ride.vehicle_id is not null then
++    select * into v_vehicle from public.vehicles where id = v_ride.vehicle_id;
++  end if;
++
++  select * into v_queued
++  from public.rides
++  where driver_id = v_driver.id and status = 'queued'
++  order by queued_at asc nulls last, created_at asc
++  limit 1;
++  if v_queued.client_id is not null then
++    select * into v_queued_client from public.profiles where id = v_queued.client_id;
++  end if;
++  if v_queued.vehicle_id is not null then
++    select * into v_queued_vehicle from public.vehicles where id = v_queued.vehicle_id;
++  end if;
++
++  select * into v_offer
++  from public.ride_offers
++  where driver_id = v_driver.id and status = 'pending'
++  order by sent_at desc
++  limit 1;
++
++  return jsonb_build_object(
++    'driver', to_jsonb(v_driver),
++    'ride', case when v_ride.id is null then null else to_jsonb(v_ride) - 'boarding_code' end,
++    'client', case when v_client.id is null then null else to_jsonb(v_client) end,
++    'vehicle', case when v_vehicle.id is null then null else to_jsonb(v_vehicle) end,
++    'offer', case when v_offer.id is null then null else to_jsonb(v_offer) end,
++    'queued_ride', case when v_queued.id is null then null else to_jsonb(v_queued) - 'boarding_code' end,
++    'queued_client', case when v_queued_client.id is null then null else to_jsonb(v_queued_client) end,
++    'queued_vehicle', case when v_queued_vehicle.id is null then null else to_jsonb(v_queued_vehicle) end,
++    'queue_capacity', v_queued.id is null
++  );
++end;
++$$;
++
++-- Estado do cliente B: nunca expoe dados pessoais de A; entrega somente o
++-- ponto final da corrida atual necessario para desenhar o quadrado intermediario.
++create or replace function public.get_my_active_ride_rpc()
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_user uuid := auth.uid();
++  v_request public.ride_requests;
++  v_ride public.rides;
++  v_driver public.drivers;
++  v_driver_profile public.profiles;
++  v_vehicle public.vehicles;
++  v_driver_current public.rides;
++  v_driver_current_navigation public.ride_navigation_routes;
++  v_offers integer := 0;
++begin
++  if v_user is null then raise exception 'Usuario nao autenticado.'; end if;
++
++  select * into v_request
++  from public.ride_requests
++  where client_id = v_user
++    and status in (
++      'awaiting_payment','searching','queued','accepted','driver_arriving',
++      'driver_arrived','in_progress'
++    )
++  order by created_at desc
++  limit 1;
++
++  if not found then
++    select * into v_ride
++    from public.rides
++    where client_id = v_user
++      and status = 'completed'
++      and client_payment_dismissed_at is null
++      and coalesce(payment_status, 'pending') not in (
++        'paid','refunded','partially_refunded','charged_back'
++      )
++    order by finished_at desc nulls last, created_at desc
++    limit 1;
++    if found then
++      select * into v_request from public.ride_requests where id = v_ride.ride_request_id;
++    else
++      return jsonb_build_object(
++        'ride_request', null, 'ride', null, 'driver', null,
++        'driver_profile', null, 'vehicle', null, 'offers_count', 0,
++        'driver_current_ride', null
++      );
++    end if;
++  else
++    select * into v_ride
++    from public.rides
++    where ride_request_id = v_request.id
++    limit 1;
++  end if;
++
++  if v_ride.driver_id is not null then
++    select * into v_driver from public.drivers where id = v_ride.driver_id;
++    select * into v_driver_profile from public.profiles where id = v_driver.user_id;
++  end if;
++  if v_ride.vehicle_id is not null then
++    select * into v_vehicle from public.vehicles where id = v_ride.vehicle_id;
++  end if;
++
++  if v_ride.status = 'queued' then
++    select * into v_driver_current
++    from public.rides r
++    where r.driver_id = v_ride.driver_id
++      and r.id <> v_ride.id
++      and (
++        r.status in ('accepted','driver_arriving','driver_arrived','in_progress')
++        or (
++          r.status = 'completed'
++          and r.payment_channel = 'physical'
++          and coalesce(r.payment_status, 'pending') <> 'paid'
++        )
++      )
++    order by case when r.status = 'completed' then 1 else 0 end, r.created_at desc
++    limit 1;
++
++    if v_driver_current.id is not null then
++      select * into v_driver_current_navigation
++      from public.ride_navigation_routes nr
++      where nr.ride_id = v_driver_current.id
++      order by nr.updated_at desc
++      limit 1;
++    end if;
++  end if;
++
++  select count(*)::integer into v_offers
++  from public.ride_offers
++  where ride_request_id = v_request.id;
++
++  return jsonb_build_object(
++    'ride_request', to_jsonb(v_request),
++    'ride', case when v_ride.id is null then null else to_jsonb(v_ride) end,
++    'driver', case when v_driver.id is null then null else to_jsonb(v_driver) end,
++    'driver_profile', case when v_driver_profile.id is null then null else to_jsonb(v_driver_profile) end,
++    'vehicle', case when v_vehicle.id is null then null else to_jsonb(v_vehicle) end,
++    'boarding_code', case when v_ride.id is null then null else v_ride.boarding_code end,
++    'offers_count', coalesce(v_offers, 0),
++    'payment_required', v_request.status = 'awaiting_payment',
++    'driver_current_ride', case
++      when v_driver_current.id is null then null
++      else jsonb_build_object(
++        'id', v_driver_current.id,
++        'status', v_driver_current.status,
++        'pickup_lat', v_driver_current.pickup_lat,
++        'pickup_lng', v_driver_current.pickup_lng,
++        'destination_lat', v_driver_current.destination_lat,
++        'destination_lng', v_driver_current.destination_lng
++      )
++    end,
++    'driver_current_navigation_route', case
++      when v_driver_current_navigation.ride_id is null then null
++      else jsonb_build_object(
++        'ride_id', v_driver_current_navigation.ride_id,
++        'driver_id', v_driver_current_navigation.driver_id,
++        'route_id', v_driver_current_navigation.route_id,
++        'encoded_polyline', v_driver_current_navigation.encoded_polyline,
++        'geometry_format', v_driver_current_navigation.geometry_format,
++        'distance_m', v_driver_current_navigation.distance_m,
++        'duration_s', v_driver_current_navigation.duration_s,
++        'heading_to_pickup', v_driver_current_navigation.heading_to_pickup,
++        'updated_at', v_driver_current_navigation.updated_at
++      )
++    end
++  ) || case
++    when v_request.status = 'searching'
++      then coalesce(public.dynamic_ride_search_meta(v_request.id), '{}'::jsonb)
++    else '{}'::jsonb
++  end;
++end;
++$$;
++
++-- Fecha a execucao anonima das RPCs SECURITY DEFINER. As funcoes auxiliares
++-- continuam disponiveis para as RPCs/Edge Functions pelo papel proprietario.
++revoke all on function public.driver_dispatch_anchor(uuid) from public, anon;
++revoke all on function public.driver_has_queue_capacity(uuid) from public, anon;
++revoke all on function public.upsert_driver_offer_for_request(uuid, uuid) from public, anon;
++revoke all on function public.create_nearby_driver_offers(uuid, integer) from public, anon;
++revoke all on function public.refresh_driver_available_offers_rpc() from public, anon;
++revoke all on function public.refresh_driver_dynamic_offers_rpc() from public, anon;
++revoke all on function public.accept_driver_offer_rpc(uuid) from public, anon;
++revoke all on function public.accept_ride_rpc(uuid) from public, anon;
++revoke all on function public.promote_next_queued_ride() from public, anon;
++revoke all on function public.get_driver_active_ride_rpc() from public, anon;
++revoke all on function public.get_my_active_ride_rpc() from public, anon;
++
++grant execute on function public.driver_dispatch_anchor(uuid) to authenticated, service_role;
++grant execute on function public.driver_has_queue_capacity(uuid) to authenticated, service_role;
++grant execute on function public.upsert_driver_offer_for_request(uuid, uuid) to authenticated, service_role;
++grant execute on function public.create_nearby_driver_offers(uuid, integer) to authenticated, service_role;
++grant execute on function public.refresh_driver_available_offers_rpc() to authenticated, service_role;
++grant execute on function public.refresh_driver_dynamic_offers_rpc() to authenticated, service_role;
++grant execute on function public.accept_driver_offer_rpc(uuid) to authenticated, service_role;
++grant execute on function public.accept_ride_rpc(uuid) to authenticated, service_role;
++grant execute on function public.get_driver_active_ride_rpc() to authenticated, service_role;
++grant execute on function public.get_my_active_ride_rpc() to authenticated, service_role;
++
++notify pgrst, 'reload schema';

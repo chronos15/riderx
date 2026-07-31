@@ -1,0 +1,18 @@
+RIDER X — HOTFIX 10.19
+
+1. Extraia o patch sobre o Hotfix 10.18.
+2. Execute na raiz:
+
+powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1
+
+Motorista:
+powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction driver
+
+Cliente:
+powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction client
+
+APKs:
+powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction apk
+
+Não executar db push.
+Não publicar Edge Functions.

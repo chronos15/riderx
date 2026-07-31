@@ -1,0 +1,54 @@
+name: RiderX Quality Gate
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python scripts/prepare_release_env_10_42.py --mode ci
+      - run: python scripts/verify_release_candidate_10_42.py
+  flutter:
+    name: Flutter ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { app: [client_app, driver_app] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '3.38.6', channel: stable, cache: true }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python scripts/prepare_release_env_10_42.py --mode ci
+      - name: Resolve dependencies
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
+      - run: flutter analyze
+        working-directory: apps/${{ matrix.app }}
+      - run: flutter test
+        working-directory: apps/${{ matrix.app }}
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.16.0' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python scripts/prepare_release_env_10_42.py --mode ci
+      - name: Install dependencies
+        working-directory: apps/admin_panel
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm run check
+        working-directory: apps/admin_panel

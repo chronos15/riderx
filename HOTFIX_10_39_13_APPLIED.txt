@@ -1,0 +1,12 @@
+RiderX Hotfix 10.39.13 aplicado.
+
+Correções:
+- largura da polyline principal reduzida sem voltar ao traço fino;
+- camada da rota Flutter reposicionada acima de ruas, túneis, pontes e prédios;
+- rótulos do mapa permanecem acima da rota quando existe âncora compatível;
+- rotas alternativas receberam cinza de alto contraste específico para tema claro e escuro;
+- largura e cores equivalentes ajustadas na navegação Android nativa;
+- remoção das linhas verdes de tráfego e os controles NAV/TOP e 2D/3D foram preservados.
+
+Versão driver_app: 1.0.15+31
+Base: Hotfix 10.39.12

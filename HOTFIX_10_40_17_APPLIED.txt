@@ -1,0 +1,5 @@
+RiderX Hotfix 10.40.17 aplicado.
+- Cards de tracking translúcidos com blur leve.
+- Tela de mapa do Cliente respeita a status bar/cutout do Android.
+- Mapa nativo e regras da corrida preservados.
+- Cliente 1.0.28+43.

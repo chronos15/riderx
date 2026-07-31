@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="riderx_nav_maneuver">#3859EB</color>
+    <color name="riderx_nav_maneuver_secondary">#2942BE</color>
+    <color name="riderx_nav_surface">#F21A1D22</color>
+    <color name="riderx_nav_surface_text">#FFFFFF</color>
+    <color name="riderx_nav_control_surface">#F2292D34</color>
+    <color name="riderx_nav_control_border">#553B4350</color>
+    <color name="riderx_nav_control_text">#FFFFFF</color>
+    <color name="riderx_nav_status_surface">#F2292D34</color>
+    <color name="riderx_nav_status_border">#553B4350</color>
+    <color name="riderx_nav_status_text">#FFFFFF</color>
+</resources>

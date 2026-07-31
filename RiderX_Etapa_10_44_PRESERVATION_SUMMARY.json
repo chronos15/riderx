@@ -1,0 +1,43 @@
+{
+  "stage": "10.44",
+  "approach": "conservative_additive",
+  "modifiedFiles": [
+    ".github/workflows/riderx-regression.yml",
+    ".github/workflows/riderx-release-candidate.yml",
+    "apps/client_app/android/app/build.gradle.kts",
+    "apps/client_app/android/app/src/main/kotlin/com/insiders/riderx/RiderXClientDriverMotionSmoother.kt",
+    "apps/client_app/lib/controllers/ride_controller.dart",
+    "apps/client_app/pubspec.yaml",
+    "apps/driver_app/android/app/build.gradle.kts",
+    "apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt",
+    "apps/driver_app/pubspec.yaml",
+    "scripts/verify_release_candidate_10_42.py",
+    "scripts/verify_stage_10_43.py"
+  ],
+  "addedFiles": [
+    ".github/workflows/riderx-navigation-stability.yml",
+    "CHECKLIST_ETAPA_10_44.md",
+    "ETAPA_10_44_APPLIED.txt",
+    "README_APLICAR_PACOTE_SIMPLIFICADO_10_44.md",
+    "README_ETAPA_10_44_NAVEGACAO_ESTAVEL.md",
+    "README_PROJETO_COMPLETO_10_44.md",
+    "apps/client_app/android/app/src/test/kotlin/com/insiders/riderx/RiderXClientDriverMotionSmootherTest.kt",
+    "apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXPostRerouteCameraGuard.kt",
+    "apps/driver_app/android/app/src/test/kotlin/com/insiders/riderxdriver/RiderXPostRerouteCameraGuardTest.kt",
+    "scripts/run_navigation_stability_10_44.ps1",
+    "scripts/run_navigation_stability_10_44.sh",
+    "scripts/verify_stage_10_44.py"
+  ],
+  "modifiedCount": 11,
+  "addedCount": 12,
+  "functionalPreservedManifestEntries": 1094,
+  "structuralChecks": 36,
+  "previousContractTests": 22,
+  "kotlinHarnesses": [
+    "driver guard contracts ok",
+    "client smoother timestamp contracts ok"
+  ],
+  "limitations": [
+    "Flutter/Gradle Android full build not executed in generation environment"
+  ]
+}

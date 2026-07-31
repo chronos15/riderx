@@ -1,0 +1,1722 @@
+diff --git a/apps/client_app/lib/views/home/client_home_page.dart b/apps/client_app/lib/views/home/client_home_page.dart
+index 0b590b9..55a48ac 100644
+--- a/apps/client_app/lib/views/home/client_home_page.dart
++++ b/apps/client_app/lib/views/home/client_home_page.dart
+@@ -420,6 +420,7 @@ class _ClientHomePageState extends State<ClientHomePage>
+       'driver_arrived',
+       'in_progress',
+     }.contains(activeStatus);
++    final showSearchCleanUi = activeStatus == 'searching';
+     final rideVehicleType = (activeRide?.vehicleCategory ?? request?.vehicleCategory ?? selectedCategory).contains('moto')
+         ? 'moto'
+         : 'car';
+@@ -488,7 +489,7 @@ class _ClientHomePageState extends State<ClientHomePage>
+                   minimum: 230,
+                   maximum: 320,
+                 )
+-              : showCompactTrackingUi
++              : showCompactTrackingUi || showSearchCleanUi
+                   ? 138.0
+                   : ride.currentRequest != null || ride.currentRide != null
+                       ? _resolvePanelHeight(
+@@ -626,7 +627,7 @@ class _ClientHomePageState extends State<ClientHomePage>
+                   ),
+                 ),
+               ),
+-              if (showCompactTrackingUi)
++              if (showCompactTrackingUi || showSearchCleanUi)
+                 Positioned(
+                   top: 0,
+                   left: 0,
+@@ -634,7 +635,9 @@ class _ClientHomePageState extends State<ClientHomePage>
+                   child: PointerInterceptor(
+                     child: Padding(
+                       padding: const EdgeInsets.fromLTRB(16, 76, 16, 0),
+-                      child: const _RideTrackingMetricsCard(),
++                      child: showSearchCleanUi
++                          ? const _RideSearchMetricsCard()
++                          : const _RideTrackingMetricsCard(),
+                     ),
+                   ),
+                 ),
+@@ -647,7 +650,7 @@ class _ClientHomePageState extends State<ClientHomePage>
+                     onConfirm: _confirmPickedPoint,
+                   ),
+                 )
+-              else if (showCompactTrackingUi)
++              else if (showCompactTrackingUi || showSearchCleanUi)
+                 Positioned(
+                   left: 0,
+                   right: 0,
+@@ -656,9 +659,13 @@ class _ClientHomePageState extends State<ClientHomePage>
+                     child: SafeArea(
+                       top: false,
+                       minimum: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+-                      child: _CompactDriverTrackingCard(
+-                        onMore: _showActiveRideDetails,
+-                      ),
++                      child: showSearchCleanUi
++                          ? _CompactSearchStatusCard(
++                              onMore: _showActiveRideDetails,
++                            )
++                          : _CompactDriverTrackingCard(
++                              onMore: _showActiveRideDetails,
++                            ),
+                     ),
+                   ),
+                 )
+@@ -1763,6 +1770,210 @@ class _TrackingGlassSurface extends StatelessWidget {
+   }
+ }
+ 
++
++class _RideSearchMetricsCard extends StatelessWidget {
++  const _RideSearchMetricsCard();
++
++  @override
++  Widget build(BuildContext context) {
++    final ride = context.watch<RideController>();
++    final request = ride.currentRequest;
++    final distanceKm = request?.estimatedDistanceKm?.toDouble() ?? 0;
++    final fare = request?.estimatedPrice?.toDouble();
++
++    return _TrackingGlassSurface(
++      borderRadius: BorderRadius.circular(24),
++      elevation: 12,
++      child: Padding(
++        padding: const EdgeInsets.fromLTRB(12, 14, 12, 11),
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          children: [
++            Row(
++              children: [
++                Expanded(
++                  child: _TrackingMetricItem(
++                    icon: Icons.account_balance_wallet_outlined,
++                    iconColor: const Color(0xFFF28A32),
++                    label: 'Valor',
++                    value: _formatFare(fare),
++                  ),
++                ),
++                const _TrackingMetricDivider(),
++                Expanded(
++                  child: _TrackingMetricItem(
++                    icon: Icons.route_rounded,
++                    iconColor: const Color(0xFF4D74F6),
++                    label: 'Distância',
++                    value: _formatDistance(distanceKm),
++                  ),
++                ),
++                const _TrackingMetricDivider(),
++                Expanded(
++                  child: _TrackingMetricItem(
++                    icon: Icons.radar_rounded,
++                    iconColor: const Color(0xFF7766E8),
++                    label: 'Tempo de busca',
++                    value: ride.searchTimerLabel,
++                  ),
++                ),
++              ],
++            ),
++            const SizedBox(height: 9),
++            ClipRRect(
++              borderRadius: BorderRadius.circular(99),
++              child: LinearProgressIndicator(
++                minHeight: 3.5,
++                value: ride.searchProgress,
++                backgroundColor: AppTheme.borderColor(context).withOpacity(.55),
++                valueColor: const AlwaysStoppedAnimation<Color>(
++                  Color(0xFF6558E8),
++                ),
++              ),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
++class _CompactSearchStatusCard extends StatelessWidget {
++  final VoidCallback onMore;
++
++  const _CompactSearchStatusCard({required this.onMore});
++
++  @override
++  Widget build(BuildContext context) {
++    final ride = context.watch<RideController>();
++    final expandedSearch =
++        ride.searchRadiusKm > ride.initialSearchRadiusKm ||
++        (ride.searchTotalSeconds > 60 && ride.searchRemainingSeconds <= 60);
++    final hasNearbyOffers = ride.offersCount > 0;
++
++    final title = expandedSearch
++        ? 'Aumentando espaço de busca'
++        : hasNearbyOffers
++            ? 'Chamando motoristas próximos'
++            : 'Buscando motorista...';
++    final subtitle = expandedSearch
++        ? 'Ampliamos a área para ${ride.searchRadiusLabel} para encontrar mais opções.'
++        : hasNearbyOffers
++            ? 'Sua chamada foi enviada. Vá para o local de embarque e aguarde.'
++            : 'Procurando motoristas disponíveis perto do embarque.';
++
++    return _TrackingGlassSurface(
++      borderRadius: BorderRadius.circular(25),
++      elevation: 15,
++      onTap: onMore,
++      child: Padding(
++        padding: const EdgeInsets.fromLTRB(14, 13, 10, 12),
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          children: [
++            Row(
++              children: [
++                Container(
++                  width: 50,
++                  height: 50,
++                  decoration: BoxDecoration(
++                    color: const Color(0xFF6558E8).withOpacity(
++                      AppTheme.isDark(context) ? .20 : .11,
++                    ),
++                    borderRadius: BorderRadius.circular(17),
++                  ),
++                  child: const Icon(
++                    Icons.radar_rounded,
++                    color: Color(0xFF6558E8),
++                    size: 25,
++                  ),
++                ),
++                const SizedBox(width: 12),
++                Expanded(
++                  child: Column(
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    mainAxisSize: MainAxisSize.min,
++                    children: [
++                      Text(
++                        title,
++                        maxLines: 1,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          color: AppTheme.textColor(context),
++                          fontSize: 16.5,
++                          fontWeight: FontWeight.w600,
++                          letterSpacing: -.2,
++                        ),
++                      ),
++                      const SizedBox(height: 4),
++                      Text(
++                        subtitle,
++                        maxLines: 2,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          color: AppTheme.mutedColor(context),
++                          fontSize: 12,
++                          height: 1.25,
++                          fontWeight: FontWeight.w300,
++                        ),
++                      ),
++                    ],
++                  ),
++                ),
++                const SizedBox(width: 8),
++                Material(
++                  color: AppTheme.softCardColor(context).withOpacity(.82),
++                  shape: const CircleBorder(),
++                  child: InkWell(
++                    onTap: onMore,
++                    customBorder: const CircleBorder(),
++                    child: SizedBox(
++                      width: 44,
++                      height: 44,
++                      child: Icon(
++                        Icons.more_horiz_rounded,
++                        color: AppTheme.textColor(context),
++                      ),
++                    ),
++                  ),
++                ),
++              ],
++            ),
++            const SizedBox(height: 10),
++            Row(
++              children: [
++                Expanded(
++                  child: ClipRRect(
++                    borderRadius: BorderRadius.circular(99),
++                    child: LinearProgressIndicator(
++                      minHeight: 4,
++                      value: ride.searchProgress,
++                      backgroundColor:
++                          AppTheme.borderColor(context).withOpacity(.55),
++                      valueColor: const AlwaysStoppedAnimation<Color>(
++                        Color(0xFF6558E8),
++                      ),
++                    ),
++                  ),
++                ),
++                const SizedBox(width: 10),
++                Text(
++                  ride.searchTimerLabel,
++                  style: TextStyle(
++                    color: AppTheme.textColor(context),
++                    fontSize: 11.5,
++                    fontWeight: FontWeight.w500,
++                  ),
++                ),
++              ],
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
+ class _RideTrackingMetricsCard extends StatelessWidget {
+   const _RideTrackingMetricsCard();
+ 
+@@ -1945,6 +2156,14 @@ class _CompactDriverTrackingCard extends StatelessWidget {
+         : status == 'in_progress'
+             ? 'restantes'
+             : 'até você';
++    final statusContext = status == 'driver_arrived'
++        ? 'No local de embarque'
++        : status == 'in_progress'
++            ? 'Viagem em andamento'
++            : 'Motorista próximo · vá ao embarque';
++    final vehicleSubtitle = model.isEmpty
++        ? statusContext
++        : '$model · $statusContext';
+ 
+     return _TrackingGlassSurface(
+       borderRadius: BorderRadius.circular(25),
+@@ -2030,7 +2249,7 @@ class _CompactDriverTrackingCard extends StatelessWidget {
+                     ),
+                     const SizedBox(height: 3),
+                     Text(
+-                      model.isEmpty ? 'Veículo confirmado' : model,
++                      vehicleSubtitle,
+                       maxLines: 1,
+                       overflow: TextOverflow.ellipsis,
+                       style: TextStyle(
+@@ -2152,7 +2371,9 @@ class _ActiveRideDetailsSheet extends StatelessWidget {
+               children: [
+                 Expanded(
+                   child: Text(
+-                    'Detalhes da corrida',
++                    context.watch<RideController>().isSearchingDriver
++                        ? 'Detalhes da busca'
++                        : 'Detalhes da corrida',
+                     style: TextStyle(
+                       color: AppTheme.textColor(context),
+                       fontSize: 20,
+diff --git a/apps/client_app/pubspec.yaml b/apps/client_app/pubspec.yaml
+index b5e5219..33bab1d 100644
+--- a/apps/client_app/pubspec.yaml
++++ b/apps/client_app/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: uber_client_app
+ description: Rider X com mapas, rotas e navegacao interna baseados em Mapbox.
+ publish_to: 'none'
+-version: 1.0.28+43
++version: 1.0.29+44
+ 
+ environment:
+   sdk: '>=3.6.0 <4.0.0'
+diff --git a/apps/driver_app/lib/views/home/driver_operation_page.dart b/apps/driver_app/lib/views/home/driver_operation_page.dart
+index 8e67cd8..dafb242 100644
+--- a/apps/driver_app/lib/views/home/driver_operation_page.dart
++++ b/apps/driver_app/lib/views/home/driver_operation_page.dart
+@@ -1,5 +1,6 @@
+ import 'dart:async';
+ import 'dart:math' as math;
++import 'dart:ui' as ui;
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+ import 'package:flutter_tts/flutter_tts.dart';
+@@ -328,6 +329,136 @@ class _DriverOperationPageState extends State<DriverOperationPage>
+     );
+   }
+ 
++  Future<void> _showDriverIdleDetails() async {
++    final controller = context.read<DriverController>();
++    await showModalBottomSheet<void>(
++      context: context,
++      isScrollControlled: true,
++      useSafeArea: true,
++      backgroundColor: Colors.transparent,
++      barrierColor: Colors.black.withOpacity(.46),
++      builder: (_) => ChangeNotifierProvider<DriverController>.value(
++        value: controller,
++        child: FractionallySizedBox(
++          heightFactor: .88,
++          child: Material(
++            color: AppTheme.cardColor(context),
++            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
++            clipBehavior: Clip.antiAlias,
++            child: Column(
++              children: [
++                const SizedBox(height: 10),
++                Container(
++                  width: 42,
++                  height: 4,
++                  decoration: BoxDecoration(
++                    color: AppTheme.borderColor(context),
++                    borderRadius: BorderRadius.circular(99),
++                  ),
++                ),
++                Padding(
++                  padding: const EdgeInsets.fromLTRB(22, 10, 10, 2),
++                  child: Row(
++                    children: [
++                      Expanded(
++                        child: Text(
++                          'Detalhes do motorista',
++                          style: TextStyle(
++                            color: AppTheme.textColor(context),
++                            fontSize: 20,
++                            fontWeight: FontWeight.w600,
++                            letterSpacing: -.3,
++                          ),
++                        ),
++                      ),
++                      IconButton(
++                        tooltip: 'Fechar',
++                        onPressed: () => Navigator.of(context).pop(),
++                        icon: const Icon(Icons.close_rounded),
++                      ),
++                    ],
++                  ),
++                ),
++                const Expanded(
++                  child: SingleChildScrollView(
++                    padding: EdgeInsets.fromLTRB(20, 0, 20, 24),
++                    physics: ClampingScrollPhysics(),
++                    child: _DriverIdleSheet(),
++                  ),
++                ),
++              ],
++            ),
++          ),
++        ),
++      ),
++    );
++  }
++
++  Future<void> _showActiveDriverRideDetails() async {
++    final controller = context.read<DriverController>();
++    await showModalBottomSheet<void>(
++      context: context,
++      isScrollControlled: true,
++      useSafeArea: true,
++      backgroundColor: Colors.transparent,
++      barrierColor: Colors.black.withOpacity(.46),
++      builder: (_) => ChangeNotifierProvider<DriverController>.value(
++        value: controller,
++        child: FractionallySizedBox(
++          heightFactor: .88,
++          child: Material(
++            color: AppTheme.cardColor(context),
++            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
++            clipBehavior: Clip.antiAlias,
++            child: Column(
++              children: [
++                const SizedBox(height: 10),
++                Container(
++                  width: 42,
++                  height: 4,
++                  decoration: BoxDecoration(
++                    color: AppTheme.borderColor(context),
++                    borderRadius: BorderRadius.circular(99),
++                  ),
++                ),
++                Padding(
++                  padding: const EdgeInsets.fromLTRB(22, 10, 10, 2),
++                  child: Row(
++                    children: [
++                      Expanded(
++                        child: Text(
++                          'Detalhes da corrida',
++                          style: TextStyle(
++                            color: AppTheme.textColor(context),
++                            fontSize: 20,
++                            fontWeight: FontWeight.w600,
++                            letterSpacing: -.3,
++                          ),
++                        ),
++                      ),
++                      IconButton(
++                        tooltip: 'Fechar',
++                        onPressed: () => Navigator.of(context).pop(),
++                        icon: const Icon(Icons.close_rounded),
++                      ),
++                    ],
++                  ),
++                ),
++                const Expanded(
++                  child: SingleChildScrollView(
++                    padding: EdgeInsets.fromLTRB(20, 0, 20, 24),
++                    physics: ClampingScrollPhysics(),
++                    child: _ActiveDriverRideSheet(),
++                  ),
++                ),
++              ],
++            ),
++          ),
++        ),
++      ),
++    );
++  }
++
+   @override
+   Widget build(BuildContext context) {
+     final controller = context.watch<DriverController>();
+@@ -350,6 +481,8 @@ class _DriverOperationPageState extends State<DriverOperationPage>
+     final navigationActive = ride != null &&
+         ride.status != 'completed' &&
+         ride.status != 'cancelled';
++    final showDriverSearchCleanUi =
++        ride == null && controller.online && controller.approved;
+     final initialPanelSize = navigationActive ? .20 : .45;
+     final safeTop = MediaQuery.of(context).padding.top;
+ 
+@@ -409,6 +542,13 @@ class _DriverOperationPageState extends State<DriverOperationPage>
+                 ),
+               ),
+             ),
++          if (showDriverSearchCleanUi)
++            Positioned(
++              top: safeTop + 78,
++              left: 16,
++              right: 16,
++              child: _DriverSearchMetricsCard(controller: controller),
++            ),
+           if (navigationActive) ...[
+             Positioned(
+               top: safeTop + 12,
+@@ -417,12 +557,13 @@ class _DriverOperationPageState extends State<DriverOperationPage>
+               child: _NavigationBanner(controller: controller),
+             ),
+             Positioned(
+-              top: safeTop + 150,
++              top: safeTop + 146,
+               left: 16,
+-              child: _NavigationSpeedPanel(controller: controller),
++              right: 16,
++              child: _DriverRideMetricsCard(controller: controller),
+             ),
+             Positioned(
+-              top: safeTop + 150,
++              top: safeTop + 258,
+               right: 16,
+               child: _NavigationActionRail(
+                 navigationCameraMode: _navigationCameraMode,
+@@ -441,27 +582,45 @@ class _DriverOperationPageState extends State<DriverOperationPage>
+             if (_showAlternativeRouteHint &&
+                 controller.activeRouteOptions.length > 1)
+               Positioned(
+-                top: safeTop + 305,
++                top: safeTop + 412,
+                 left: 16,
+                 right: 86,
+                 child: const _AlternativeRouteHint(),
+               ),
+           ],
+-          sheet.DraggableBottomPanel(
+-            initialChildSize: initialPanelSize,
+-            minChildSize: navigationActive ? .14 : .16,
+-            maxChildSize: navigationActive ? .62 : .88,
+-            builder: (scrollController) => SingleChildScrollView(
+-              controller: scrollController,
+-              physics: const ClampingScrollPhysics(),
+-              child: AnimatedSwitcher(
+-                duration: const Duration(milliseconds: 220),
+-                child: controller.activeRide != null
+-                    ? const _ActiveDriverRideSheet(key: ValueKey('active'))
+-                    : const _DriverIdleSheet(key: ValueKey('idle')),
++          if (navigationActive || showDriverSearchCleanUi)
++            Positioned(
++              left: 0,
++              right: 0,
++              bottom: 0,
++              child: SafeArea(
++                top: false,
++                minimum: const EdgeInsets.fromLTRB(16, 0, 16, 14),
++                child: navigationActive
++                    ? _CompactDriverRideCard(
++                        onMore: _showActiveDriverRideDetails,
++                      )
++                    : _CompactDriverSearchCard(
++                        onMore: _showDriverIdleDetails,
++                      ),
++              ),
++            )
++          else
++            sheet.DraggableBottomPanel(
++              initialChildSize: initialPanelSize,
++              minChildSize: .16,
++              maxChildSize: .88,
++              builder: (scrollController) => SingleChildScrollView(
++                controller: scrollController,
++                physics: const ClampingScrollPhysics(),
++                child: AnimatedSwitcher(
++                  duration: const Duration(milliseconds: 220),
++                  child: controller.activeRide != null
++                      ? const _ActiveDriverRideSheet(key: ValueKey('active'))
++                      : const _DriverIdleSheet(key: ValueKey('idle')),
++                ),
+               ),
+             ),
+-          ),
+         ],
+       ),
+     );
+@@ -933,6 +1092,13 @@ class _IncomingRidePresentation extends StatelessWidget {
+               fit: StackFit.expand,
+               children: [
+                 const _IncomingRideBackdrop(),
++                if (!compact)
++                  Positioned(
++                    top: verticalPadding,
++                    left: horizontalPadding,
++                    right: horizontalPadding,
++                    child: const _IncomingOfferMetricsCard(),
++                  ),
+                 Padding(
+                   padding: EdgeInsets.symmetric(
+                     horizontal: horizontalPadding,
+@@ -1063,6 +1229,86 @@ class _IncomingRideBackdropPainter extends CustomPainter {
+       oldDelegate.color != color;
+ }
+ 
++
++class _IncomingOfferMetricsCard extends StatelessWidget {
++  const _IncomingOfferMetricsCard();
++
++  @override
++  Widget build(BuildContext context) {
++    return Selector<DriverController, Map<String, dynamic>?>(
++      selector: (_, controller) => controller.incomingOffer,
++      builder: (context, offer, _) {
++        final request = Map<String, dynamic>.from(
++          (offer?['ride_requests'] as Map?) ?? const <String, dynamic>{},
++        );
++        final pickupKm = num.tryParse(
++          '${offer?['distance_to_pickup_km'] ?? ''}',
++        )?.toDouble();
++        final tripKm = num.tryParse(
++          '${request['estimated_distance_km'] ?? ''}',
++        )?.toDouble();
++        final tripMinutes = int.tryParse(
++          '${request['estimated_duration_min'] ?? ''}',
++        );
++        final price = num.tryParse(
++          '${request['estimated_price'] ?? ''}',
++        )?.toDouble();
++
++        return _DriverGlassSurface(
++          borderRadius: BorderRadius.circular(23),
++          elevation: 12,
++          child: Padding(
++            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
++            child: Row(
++              children: [
++                Expanded(
++                  child: _DriverMetricItem(
++                    icon: Icons.account_balance_wallet_outlined,
++                    color: const Color(0xFFF28A32),
++                    label: 'Recebe',
++                    value: _formatOfferMoney(price),
++                  ),
++                ),
++                const _DriverMetricDivider(),
++                Expanded(
++                  child: _DriverMetricItem(
++                    icon: Icons.near_me_rounded,
++                    color: const Color(0xFF4D74F6),
++                    label: 'Até embarque',
++                    value: pickupKm == null
++                        ? '—'
++                        : '${pickupKm.toStringAsFixed(1).replaceAll('.', ',')} km',
++                  ),
++                ),
++                const _DriverMetricDivider(),
++                Expanded(
++                  child: _DriverMetricItem(
++                    icon: Icons.route_rounded,
++                    color: const Color(0xFF7766E8),
++                    label: 'Viagem',
++                    value: tripKm == null
++                        ? '—'
++                        : '${tripKm.toStringAsFixed(1).replaceAll('.', ',')} km',
++                  ),
++                ),
++                const _DriverMetricDivider(),
++                Expanded(
++                  child: _DriverMetricItem(
++                    icon: Icons.timer_outlined,
++                    color: const Color(0xFF20A879),
++                    label: 'Tempo',
++                    value: tripMinutes == null ? '—' : '$tripMinutes min',
++                  ),
++                ),
++              ],
++            ),
++          ),
++        );
++      },
++    );
++  }
++}
++
+ class _IncomingOfferSnapshot {
+   final Map<String, dynamic>? offer;
+   final int totalSeconds;
+@@ -1186,202 +1432,23 @@ class _IncomingRideOverlayState extends State<_IncomingRideOverlay> {
+     final request = Map<String, dynamic>.from(
+       (offer['ride_requests'] as Map?) ?? const <String, dynamic>{},
+     );
+-    final client = Map<String, dynamic>.from(
+-      (offer['client'] as Map?) ?? const <String, dynamic>{},
+-    );
+     final offerId = offer['id']?.toString() ?? '';
+     final pickupKm =
+         num.tryParse('${offer['distance_to_pickup_km'] ?? ''}')?.toDouble();
+-    final pickupMinutes = pickupKm == null
+-        ? null
+-        : math.max(1, (pickupKm / .45).ceil());
+-    final tripKm =
+-        num.tryParse('${request['estimated_distance_km'] ?? ''}')?.toDouble();
+     final tripMinutes =
+         int.tryParse('${request['estimated_duration_min'] ?? ''}');
+     final price =
+         num.tryParse('${request['estimated_price'] ?? ''}')?.toDouble();
+-    final clientRating =
+-        num.tryParse('${client['rating'] ?? ''}')?.toDouble();
+-    final category =
+-        (request['vehicle_category'] ?? 'car').toString().toLowerCase();
+-    final isMoto = category.contains('moto');
+-    final maxCardHeight = incomingOfferCardMaxHeight(widget.availableHeight);
+-
+-    if (widget.compact) {
+-      return _buildCompactOfferCard(
+-        context,
+-        snapshot,
+-        offerId: offerId,
+-        request: request,
+-        price: price,
+-        pickupKm: pickupKm,
+-        tripMinutes: tripMinutes,
+-      );
+-    }
+ 
+-    return RepaintBoundary(
+-      child: ConstrainedBox(
+-        constraints: BoxConstraints(
+-          maxWidth: 560,
+-          maxHeight: maxCardHeight,
+-        ),
+-          child: DecoratedBox(
+-            decoration: BoxDecoration(
+-              color: Colors.white,
+-              borderRadius: BorderRadius.circular(30),
+-              border: Border.all(color: const Color(0xFFE2E8F0)),
+-              boxShadow: const [
+-                BoxShadow(
+-                  color: Color(0x33000000),
+-                  blurRadius: 24,
+-                  offset: Offset(0, 10),
+-                ),
+-              ],
+-            ),
+-            child: ClipRRect(
+-              borderRadius: BorderRadius.circular(29),
+-              child: Material(
+-                color: Colors.white,
+-                child: SingleChildScrollView(
+-                  padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+-                  physics: const ClampingScrollPhysics(),
+-                  child: Column(
+-                    mainAxisSize: MainAxisSize.min,
+-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+-                    children: [
+-                      Row(
+-                        children: [
+-                          _OfferBadge(
+-                            background: Colors.black,
+-                            foreground: Colors.white,
+-                            icon: isMoto
+-                                ? Icons.two_wheeler_rounded
+-                                : Icons.person_rounded,
+-                            label: isMoto ? 'RiderX Moto' : 'RiderX',
+-                          ),
+-                          const SizedBox(width: 8),
+-                          const _OfferBadge(
+-                            background: Color(0xFFEAF1FF),
+-                            foreground: Color(0xFF2563EB),
+-                            label: 'Exclusivo',
+-                          ),
+-                          const Spacer(),
+-                          Semantics(
+-                            button: true,
+-                            label: 'Dispensar chamada',
+-                            child: InkWell(
+-                              borderRadius: BorderRadius.circular(15),
+-                              onTap: snapshot.loading
+-                                  ? null
+-                                  : () => context
+-                                      .read<DriverController>()
+-                                      .snoozeIncomingOffer(),
+-                              child: Ink(
+-                                width: 48,
+-                                height: 48,
+-                                decoration: BoxDecoration(
+-                                  color: const Color(0xFFF5F5F5),
+-                                  borderRadius: BorderRadius.circular(15),
+-                                  border: Border.all(
+-                                    color: const Color(0xFFE5E7EB),
+-                                  ),
+-                                ),
+-                                child: const Icon(
+-                                  Icons.close_rounded,
+-                                  color: Colors.black,
+-                                  size: 32,
+-                                ),
+-                              ),
+-                            ),
+-                          ),
+-                        ],
+-                      ),
+-                      const SizedBox(height: 14),
+-                      Text(
+-                        _formatOfferMoney(price),
+-                        style: const TextStyle(
+-                          color: Colors.black,
+-                          fontSize: 48,
+-                          height: .98,
+-                          letterSpacing: -1.8,
+-                          fontWeight: FontWeight.w600,
+-                        ),
+-                      ),
+-                      const SizedBox(height: 14),
+-                      Row(
+-                        children: [
+-                          const Icon(
+-                            Icons.star_rounded,
+-                            color: Colors.black,
+-                            size: 24,
+-                          ),
+-                          const SizedBox(width: 7),
+-                          Expanded(
+-                            child: Text(
+-                              clientRating != null && clientRating > 0
+-                                  ? clientRating
+-                                      .toStringAsFixed(2)
+-                                      .replaceAll('.', ',')
+-                                  : 'Cliente verificado',
+-                              maxLines: 1,
+-                              overflow: TextOverflow.ellipsis,
+-                              style: const TextStyle(
+-                                color: Color(0xFF616161),
+-                                fontSize: 18,
+-                                fontWeight: FontWeight.w400,
+-                              ),
+-                            ),
+-                          ),
+-                          const SizedBox(width: 8),
+-                          _PaymentChip(
+-                            method: '${request['payment_method'] ?? 'cash'}',
+-                          ),
+-                        ],
+-                      ),
+-                      const SizedBox(height: 18),
+-                      const Divider(height: 1, color: Color(0xFFE5E7EB)),
+-                      const SizedBox(height: 18),
+-                      _OfferRouteTimeline(
+-                        pickupTitle: pickupMinutes == null
+-                            ? '${_formatOfferDistance(pickupKm)} até o embarque'
+-                            : '$pickupMinutes min (${_formatOfferDistance(pickupKm)}) até o embarque',
+-                        pickupAddress:
+-                            request['pickup_address']?.toString() ??
+-                                'Origem não informada',
+-                        tripTitle: tripMinutes == null
+-                            ? 'Viagem de ${_formatOfferDistance(tripKm)}'
+-                            : 'Viagem de $tripMinutes min (${_formatOfferDistance(tripKm)})',
+-                        destinationAddress:
+-                            request['destination_address']?.toString() ??
+-                                'Destino não informado',
+-                      ),
+-                      if (snapshot.error != null) ...[
+-                        const SizedBox(height: 14),
+-                        _InlineError(message: snapshot.error!),
+-                      ],
+-                      const SizedBox(height: 18),
+-                      _OfferAcceptButton(
+-                        offerId: offerId,
+-                        totalSeconds: snapshot.totalSeconds,
+-                        initialProgress: snapshot.initialProgress,
+-                        started: snapshot.started,
+-                        ready: snapshot.ready,
+-                        loading: snapshot.loading,
+-                        onPressed: snapshot.ready && !snapshot.loading
+-                            ? () => context
+-                                .read<DriverController>()
+-                                .acceptIncomingRide()
+-                            : null,
+-                      ),
+-                    ],
+-                  ),
+-                ),
+-              ),
+-            ),
+-          ),
+-        ),
+-      );
++    return _buildCompactOfferCard(
++      context,
++      snapshot,
++      offerId: offerId,
++      request: request,
++      price: price,
++      pickupKm: pickupKm,
++      tripMinutes: tripMinutes,
++    );
+   }
+ 
+   Widget _buildCompactOfferCard(
+@@ -1400,23 +1467,109 @@ class _IncomingRideOverlayState extends State<_IncomingRideOverlay> {
+     final tripKm =
+         num.tryParse('${request['estimated_distance_km'] ?? ''}')?.toDouble();
+     final summary = [
+-      if (pickupKm != null) '${_formatOfferDistance(pickupKm)} até você',
++      if (pickupKm != null) '${_formatOfferDistance(pickupKm)} até o embarque',
+       if (tripMinutes != null) '$tripMinutes min',
+       if (tripKm != null) _formatOfferDistance(tripKm),
+     ].join(' • ');
+ 
++    void showDetails() {
++      showModalBottomSheet<void>(
++        context: context,
++        isScrollControlled: true,
++        useSafeArea: true,
++        backgroundColor: Colors.transparent,
++        barrierColor: Colors.black.withOpacity(.46),
++        builder: (sheetContext) => Material(
++          color: AppTheme.cardColor(sheetContext),
++          borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
++          clipBehavior: Clip.antiAlias,
++          child: SafeArea(
++            top: false,
++            child: SingleChildScrollView(
++              padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
++              child: Column(
++                mainAxisSize: MainAxisSize.min,
++                crossAxisAlignment: CrossAxisAlignment.stretch,
++                children: [
++                  Center(
++                    child: Container(
++                      width: 42,
++                      height: 4,
++                      decoration: BoxDecoration(
++                        color: AppTheme.borderColor(sheetContext),
++                        borderRadius: BorderRadius.circular(99),
++                      ),
++                    ),
++                  ),
++                  const SizedBox(height: 16),
++                  Row(
++                    children: [
++                      Expanded(
++                        child: Text(
++                          'Detalhes da chamada',
++                          style: TextStyle(
++                            color: AppTheme.textColor(sheetContext),
++                            fontSize: 20,
++                            fontWeight: FontWeight.w600,
++                          ),
++                        ),
++                      ),
++                      IconButton(
++                        onPressed: () => Navigator.of(sheetContext).pop(),
++                        icon: const Icon(Icons.close_rounded),
++                      ),
++                    ],
++                  ),
++                  const SizedBox(height: 12),
++                  _RideOfferRoute(
++                    pickup: pickupAddress,
++                    destination: destinationAddress,
++                    distance: tripKm,
++                    price: price,
++                  ),
++                  const SizedBox(height: 12),
++                  _DriverPaymentTermsCard(
++                    method: '${request['payment_method'] ?? 'cash'}',
++                    timing: '${request['payment_timing'] ?? 'postpaid'}',
++                    channel: '${request['payment_channel'] ?? 'physical'}',
++                    paid: '${request['payment_status'] ?? ''}' == 'paid',
++                  ),
++                  const SizedBox(height: 14),
++                  AppButton(
++                    label: 'Dispensar chamada',
++                    icon: Icons.close_rounded,
++                    variant: AppButtonVariant.secondary,
++                    loading: snapshot.loading,
++                    onPressed: () {
++                      Navigator.of(sheetContext).pop();
++                      context.read<DriverController>().snoozeIncomingOffer();
++                    },
++                  ),
++                ],
++              ),
++            ),
++          ),
++        ),
++      );
++    }
++
+     return RepaintBoundary(
+       child: ConstrainedBox(
+         constraints: BoxConstraints(
+           maxWidth: 560,
+           maxHeight: widget.availableHeight,
+         ),
+-        child: Material(
+-          color: Colors.white,
+-          borderRadius: BorderRadius.circular(24),
+-          clipBehavior: Clip.antiAlias,
++        child: _DriverGlassSurface(
++          borderRadius: BorderRadius.circular(25),
++          elevation: 16,
++          onTap: showDetails,
+           child: SingleChildScrollView(
+-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
++            padding: EdgeInsets.fromLTRB(
++              14,
++              widget.compact ? 10 : 13,
++              10,
++              widget.compact ? 11 : 13,
++            ),
+             physics: const ClampingScrollPhysics(),
+             child: Column(
+               mainAxisSize: MainAxisSize.min,
+@@ -1424,19 +1577,68 @@ class _IncomingRideOverlayState extends State<_IncomingRideOverlay> {
+               children: [
+                 Row(
+                   children: [
++                    Container(
++                      width: widget.compact ? 44 : 50,
++                      height: widget.compact ? 44 : 50,
++                      decoration: BoxDecoration(
++                        color: AppTheme.primary.withOpacity(
++                          AppTheme.isDark(context) ? .22 : .11,
++                        ),
++                        borderRadius: BorderRadius.circular(17),
++                      ),
++                      child: const Icon(
++                        Icons.notifications_active_rounded,
++                        color: AppTheme.primary,
++                        size: 24,
++                      ),
++                    ),
++                    const SizedBox(width: 12),
+                     Expanded(
+-                      child: Text(
+-                        _formatOfferMoney(price),
+-                        maxLines: 1,
+-                        overflow: TextOverflow.ellipsis,
+-                        style: const TextStyle(
+-                          color: Colors.black,
+-                          fontSize: 30,
+-                          height: 1,
+-                          fontWeight: FontWeight.w600,
++                      child: Column(
++                        crossAxisAlignment: CrossAxisAlignment.start,
++                        mainAxisSize: MainAxisSize.min,
++                        children: [
++                          Text(
++                            'Nova chamada',
++                            style: TextStyle(
++                              color: AppTheme.textColor(context),
++                              fontSize: widget.compact ? 16 : 17,
++                              fontWeight: FontWeight.w600,
++                            ),
++                          ),
++                          const SizedBox(height: 3),
++                          Text(
++                            summary.isEmpty
++                                ? 'Confira a rota antes de aceitar.'
++                                : summary,
++                            maxLines: 1,
++                            overflow: TextOverflow.ellipsis,
++                            style: TextStyle(
++                              color: AppTheme.mutedColor(context),
++                              fontSize: 12,
++                              fontWeight: FontWeight.w300,
++                            ),
++                          ),
++                        ],
++                      ),
++                    ),
++                    Material(
++                      color: AppTheme.softCardColor(context).withOpacity(.82),
++                      shape: const CircleBorder(),
++                      child: InkWell(
++                        onTap: showDetails,
++                        customBorder: const CircleBorder(),
++                        child: SizedBox(
++                          width: 42,
++                          height: 42,
++                          child: Icon(
++                            Icons.more_horiz_rounded,
++                            color: AppTheme.textColor(context),
++                          ),
+                         ),
+                       ),
+                     ),
++                    const SizedBox(width: 5),
+                     IconButton(
+                       tooltip: 'Dispensar chamada',
+                       onPressed: snapshot.loading
+@@ -1445,32 +1647,17 @@ class _IncomingRideOverlayState extends State<_IncomingRideOverlay> {
+                               .read<DriverController>()
+                               .snoozeIncomingOffer(),
+                       icon: const Icon(Icons.close_rounded),
+-                      color: Colors.black,
+-                      visualDensity: VisualDensity.compact,
+                     ),
+                   ],
+                 ),
+-                if (summary.isNotEmpty) ...[
+-                  const SizedBox(height: 5),
+-                  Text(
+-                    summary,
+-                    maxLines: 1,
+-                    overflow: TextOverflow.ellipsis,
+-                    style: const TextStyle(
+-                      color: Color(0xFF475569),
+-                      fontSize: 13,
+-                      fontWeight: FontWeight.w400,
+-                    ),
+-                  ),
+-                ],
+-                const SizedBox(height: 8),
++                const SizedBox(height: 10),
+                 Text(
+                   pickupAddress,
+                   maxLines: 1,
+                   overflow: TextOverflow.ellipsis,
+-                  style: const TextStyle(
+-                    color: Colors.black,
+-                    fontSize: 15,
++                  style: TextStyle(
++                    color: AppTheme.textColor(context),
++                    fontSize: 14,
+                     fontWeight: FontWeight.w500,
+                   ),
+                 ),
+@@ -1479,13 +1666,17 @@ class _IncomingRideOverlayState extends State<_IncomingRideOverlay> {
+                   destinationAddress,
+                   maxLines: 1,
+                   overflow: TextOverflow.ellipsis,
+-                  style: const TextStyle(
+-                    color: Color(0xFF64748B),
+-                    fontSize: 13,
++                  style: TextStyle(
++                    color: AppTheme.mutedColor(context),
++                    fontSize: 12.5,
+                     fontWeight: FontWeight.w300,
+                   ),
+                 ),
+-                const SizedBox(height: 10),
++                if (snapshot.error != null) ...[
++                  const SizedBox(height: 8),
++                  _InlineError(message: snapshot.error!),
++                ],
++                const SizedBox(height: 11),
+                 _OfferAcceptButton(
+                   offerId: offerId,
+                   totalSeconds: snapshot.totalSeconds,
+@@ -1493,7 +1684,7 @@ class _IncomingRideOverlayState extends State<_IncomingRideOverlay> {
+                   started: snapshot.started,
+                   ready: snapshot.ready,
+                   loading: snapshot.loading,
+-                  compact: true,
++                  compact: widget.compact,
+                   onPressed: snapshot.ready && !snapshot.loading
+                       ? () => context
+                           .read<DriverController>()
+@@ -1507,6 +1698,7 @@ class _IncomingRideOverlayState extends State<_IncomingRideOverlay> {
+       ),
+     );
+   }
++
+ }
+ 
+ class _IncomingOfferLoadingCard extends StatelessWidget {
+@@ -1947,6 +2139,551 @@ String _formatOfferDistance(double? value) {
+   return '${value.toStringAsFixed(1).replaceAll('.', ',')} km';
+ }
+ 
++
++class _DriverGlassSurface extends StatelessWidget {
++  final Widget child;
++  final BorderRadius borderRadius;
++  final double elevation;
++  final VoidCallback? onTap;
++
++  const _DriverGlassSurface({
++    required this.child,
++    required this.borderRadius,
++    this.elevation = 12,
++    this.onTap,
++  });
++
++  @override
++  Widget build(BuildContext context) {
++    final isDark = AppTheme.isDark(context);
++    final surface = isDark
++        ? const Color(0xFF10131A).withOpacity(.68)
++        : Colors.white.withOpacity(.80);
++    final border = isDark
++        ? Colors.white.withOpacity(.13)
++        : Colors.white.withOpacity(.76);
++
++    return Material(
++      elevation: elevation,
++      shadowColor: Colors.black.withOpacity(isDark ? .34 : .13),
++      color: Colors.transparent,
++      borderRadius: borderRadius,
++      child: ClipRRect(
++        borderRadius: borderRadius,
++        child: BackdropFilter(
++          filter: ui.ImageFilter.blur(sigmaX: 13, sigmaY: 13),
++          child: Material(
++            color: surface,
++            child: InkWell(
++              onTap: onTap,
++              child: DecoratedBox(
++                decoration: BoxDecoration(
++                  borderRadius: borderRadius,
++                  border: Border.all(color: border, width: .8),
++                ),
++                child: child,
++              ),
++            ),
++          ),
++        ),
++      ),
++    );
++  }
++}
++
++
++class _DriverSearchMetricsCard extends StatelessWidget {
++  final DriverController controller;
++
++  const _DriverSearchMetricsCard({required this.controller});
++
++  @override
++  Widget build(BuildContext context) {
++    final checkedAt = controller.lastOfferCheckAt;
++    final checkedLabel = checkedAt == null
++        ? 'Agora'
++        : '${checkedAt.hour.toString().padLeft(2, '0')}:${checkedAt.minute.toString().padLeft(2, '0')}';
++
++    return _DriverGlassSurface(
++      borderRadius: BorderRadius.circular(23),
++      elevation: 12,
++      child: Padding(
++        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
++        child: Row(
++          children: [
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.wifi_tethering_rounded,
++                color: const Color(0xFF20A879),
++                label: 'Status',
++                value: controller.online ? 'Online' : 'Offline',
++              ),
++            ),
++            const _DriverMetricDivider(),
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.notifications_active_outlined,
++                color: const Color(0xFF7766E8),
++                label: 'Chamadas',
++                value: '${controller.pendingOffersCount}',
++              ),
++            ),
++            const _DriverMetricDivider(),
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.gps_fixed_rounded,
++                color: const Color(0xFF4D74F6),
++                label: 'GPS',
++                value: controller.currentPosition == null ? 'Buscando' : 'Ativo',
++              ),
++            ),
++            const _DriverMetricDivider(),
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.update_rounded,
++                color: const Color(0xFFF28A32),
++                label: 'Atualizado',
++                value: checkedLabel,
++              ),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
++class _CompactDriverSearchCard extends StatelessWidget {
++  final VoidCallback onMore;
++
++  const _CompactDriverSearchCard({required this.onMore});
++
++  @override
++  Widget build(BuildContext context) {
++    final controller = context.watch<DriverController>();
++    final hasOffers = controller.pendingOffersCount > 0;
++    final title = controller.loading
++        ? 'Atualizando área de busca...'
++        : hasOffers
++            ? 'Chamadas próximas encontradas'
++            : 'Buscando chamadas...';
++    final subtitle = controller.matchingMessage ??
++        (hasOffers
++            ? 'Preparando a próxima oferta disponível para você.'
++            : 'Mantenha o app online e siga para uma área movimentada.');
++
++    return _DriverGlassSurface(
++      borderRadius: BorderRadius.circular(25),
++      elevation: 15,
++      onTap: onMore,
++      child: Padding(
++        padding: const EdgeInsets.fromLTRB(14, 13, 10, 12),
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          children: [
++            Row(
++              children: [
++                Container(
++                  width: 50,
++                  height: 50,
++                  decoration: BoxDecoration(
++                    color: AppTheme.primary.withOpacity(
++                      AppTheme.isDark(context) ? .22 : .11,
++                    ),
++                    borderRadius: BorderRadius.circular(17),
++                  ),
++                  child: const Icon(
++                    Icons.radar_rounded,
++                    color: AppTheme.primary,
++                    size: 25,
++                  ),
++                ),
++                const SizedBox(width: 12),
++                Expanded(
++                  child: Column(
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    mainAxisSize: MainAxisSize.min,
++                    children: [
++                      Text(
++                        title,
++                        maxLines: 1,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          color: AppTheme.textColor(context),
++                          fontSize: 16.5,
++                          fontWeight: FontWeight.w600,
++                          letterSpacing: -.2,
++                        ),
++                      ),
++                      const SizedBox(height: 4),
++                      Text(
++                        subtitle,
++                        maxLines: 2,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          color: AppTheme.mutedColor(context),
++                          fontSize: 12,
++                          height: 1.25,
++                          fontWeight: FontWeight.w300,
++                        ),
++                      ),
++                    ],
++                  ),
++                ),
++                const SizedBox(width: 8),
++                Material(
++                  color: AppTheme.softCardColor(context).withOpacity(.82),
++                  shape: const CircleBorder(),
++                  child: InkWell(
++                    onTap: onMore,
++                    customBorder: const CircleBorder(),
++                    child: SizedBox(
++                      width: 44,
++                      height: 44,
++                      child: Icon(
++                        Icons.more_horiz_rounded,
++                        color: AppTheme.textColor(context),
++                      ),
++                    ),
++                  ),
++                ),
++              ],
++            ),
++            const SizedBox(height: 10),
++            ClipRRect(
++              borderRadius: BorderRadius.circular(99),
++              child: const LinearProgressIndicator(
++                minHeight: 4,
++                backgroundColor: Color(0x336558E8),
++                valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primary),
++              ),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
++class _DriverRideMetricsCard extends StatelessWidget {
++  final DriverController controller;
++
++  const _DriverRideMetricsCard({required this.controller});
++
++  @override
++  Widget build(BuildContext context) {
++    final ride = controller.activeRide!;
++    final distance = controller.activeRouteDistanceKm ??
++        (ride.distanceToDestinationM == null
++            ? ride.distanceKm?.toDouble()
++            : ride.distanceToDestinationM!.toDouble() / 1000) ??
++        0;
++    final duration = controller.activeRouteDurationMin ?? ride.durationMin ?? 0;
++    final safeDuration = duration < 0 ? 0 : duration;
++    final arrival = DateTime.now().add(Duration(minutes: safeDuration));
++    final arrivalLabel = duration <= 0
++        ? 'Agora'
++        : '${arrival.hour.toString().padLeft(2, '0')}:${arrival.minute.toString().padLeft(2, '0')}';
++    final earning = (ride.driverEarning ?? ride.finalPrice)?.toDouble();
++
++    return _DriverGlassSurface(
++      borderRadius: BorderRadius.circular(23),
++      elevation: 12,
++      child: Padding(
++        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
++        child: Row(
++          children: [
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.route_rounded,
++                color: const Color(0xFF4D74F6),
++                label: 'Faltam',
++                value: '${math.max(0, distance).toStringAsFixed(1).replaceAll('.', ',')} km',
++              ),
++            ),
++            const _DriverMetricDivider(),
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.schedule_rounded,
++                color: const Color(0xFF7766E8),
++                label: 'Chegada',
++                value: arrivalLabel,
++              ),
++            ),
++            const _DriverMetricDivider(),
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.timer_outlined,
++                color: const Color(0xFF20A879),
++                label: 'Em',
++                value: '$safeDuration min',
++              ),
++            ),
++            const _DriverMetricDivider(),
++            Expanded(
++              child: _DriverMetricItem(
++                icon: Icons.account_balance_wallet_outlined,
++                color: const Color(0xFFF28A32),
++                label: 'Recebe',
++                value: earning == null
++                    ? 'R\$ —'
++                    : 'R\$ ${earning.toStringAsFixed(2).replaceAll('.', ',')}',
++              ),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
++class _DriverMetricItem extends StatelessWidget {
++  final IconData icon;
++  final Color color;
++  final String label;
++  final String value;
++
++  const _DriverMetricItem({
++    required this.icon,
++    required this.color,
++    required this.label,
++    required this.value,
++  });
++
++  @override
++  Widget build(BuildContext context) {
++    return Column(
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        Container(
++          width: 29,
++          height: 29,
++          decoration: BoxDecoration(
++            color: color.withOpacity(AppTheme.isDark(context) ? .20 : .11),
++            shape: BoxShape.circle,
++          ),
++          child: Icon(icon, size: 15.5, color: color),
++        ),
++        const SizedBox(height: 5),
++        Text(
++          label,
++          maxLines: 1,
++          overflow: TextOverflow.ellipsis,
++          style: TextStyle(
++            color: AppTheme.mutedColor(context),
++            fontSize: 9.5,
++            fontWeight: FontWeight.w300,
++          ),
++        ),
++        const SizedBox(height: 2),
++        SizedBox(
++          height: 20,
++          child: FittedBox(
++            fit: BoxFit.scaleDown,
++            child: Text(
++              value,
++              maxLines: 1,
++              style: TextStyle(
++                color: AppTheme.textColor(context),
++                fontSize: 15,
++                fontWeight: FontWeight.w600,
++                letterSpacing: -.2,
++              ),
++            ),
++          ),
++        ),
++      ],
++    );
++  }
++}
++
++class _DriverMetricDivider extends StatelessWidget {
++  const _DriverMetricDivider();
++
++  @override
++  Widget build(BuildContext context) => Container(
++        width: 1,
++        height: 48,
++        color: AppTheme.borderColor(context).withOpacity(.72),
++      );
++}
++
++class _CompactDriverRideCard extends StatelessWidget {
++  final VoidCallback onMore;
++
++  const _CompactDriverRideCard({required this.onMore});
++
++  @override
++  Widget build(BuildContext context) {
++    final controller = context.watch<DriverController>();
++    final ride = controller.activeRide!;
++    final inProgress = ride.status == 'in_progress';
++    final arrived = ride.status == 'driver_arrived';
++    final requiresPaymentBeforeStart = arrived &&
++        ride.paymentTiming == 'prepaid' &&
++        ride.paymentStatus != 'paid';
++
++    final title = inProgress
++        ? 'Corrida em andamento'
++        : arrived
++            ? 'Cliente no embarque'
++            : 'Indo buscar o cliente';
++    final target = inProgress
++        ? (ride.destinationAddress ?? 'Destino da corrida')
++        : (ride.pickupAddress ?? 'Local de embarque');
++    final distance = controller.activeRouteDistanceKm ??
++        (ride.distanceToDestinationM == null
++            ? null
++            : ride.distanceToDestinationM!.toDouble() / 1000);
++
++    final actionLabel = inProgress
++        ? 'Finalizar'
++        : arrived
++            ? (requiresPaymentBeforeStart ? 'Pagamento' : 'Embarcar')
++            : 'Cheguei';
++    final actionIcon = inProgress
++        ? Icons.flag_rounded
++        : arrived
++            ? (requiresPaymentBeforeStart
++                ? Icons.payments_rounded
++                : Icons.pin_outlined)
++            : Icons.person_pin_circle_rounded;
++
++    Future<void> runPrimaryAction() async {
++      if (inProgress) {
++        await _requestFinishRide(context);
++        return;
++      }
++      if (arrived) {
++        if (requiresPaymentBeforeStart) {
++          onMore();
++          return;
++        }
++        await _requestBoardingCodeAndStart(context);
++        return;
++      }
++      await context.read<DriverController>().markArrivedAtPickup();
++    }
++
++    return _DriverGlassSurface(
++      borderRadius: BorderRadius.circular(25),
++      elevation: 15,
++      onTap: onMore,
++      child: Padding(
++        padding: const EdgeInsets.fromLTRB(14, 13, 10, 12),
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          children: [
++            Row(
++              children: [
++                Container(
++                  width: 50,
++                  height: 50,
++                  decoration: BoxDecoration(
++                    color: AppTheme.primary.withOpacity(
++                      AppTheme.isDark(context) ? .22 : .11,
++                    ),
++                    borderRadius: BorderRadius.circular(17),
++                  ),
++                  child: Icon(
++                    inProgress
++                        ? Icons.navigation_rounded
++                        : arrived
++                            ? Icons.person_pin_circle_rounded
++                            : Icons.route_rounded,
++                    color: AppTheme.primary,
++                    size: 24,
++                  ),
++                ),
++                const SizedBox(width: 12),
++                Expanded(
++                  child: Column(
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    mainAxisSize: MainAxisSize.min,
++                    children: [
++                      Text(
++                        title,
++                        maxLines: 1,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          color: AppTheme.textColor(context),
++                          fontSize: 16.5,
++                          fontWeight: FontWeight.w600,
++                          letterSpacing: -.2,
++                        ),
++                      ),
++                      const SizedBox(height: 4),
++                      Text(
++                        target,
++                        maxLines: 1,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          color: AppTheme.mutedColor(context),
++                          fontSize: 12,
++                          fontWeight: FontWeight.w300,
++                        ),
++                      ),
++                    ],
++                  ),
++                ),
++                if (distance != null) ...[
++                  const SizedBox(width: 8),
++                  Text(
++                    '${math.max(0, distance).toStringAsFixed(1).replaceAll('.', ',')} km',
++                    style: TextStyle(
++                      color: AppTheme.textColor(context),
++                      fontSize: 13,
++                      fontWeight: FontWeight.w600,
++                    ),
++                  ),
++                ],
++                const SizedBox(width: 7),
++                Material(
++                  color: AppTheme.softCardColor(context).withOpacity(.82),
++                  shape: const CircleBorder(),
++                  child: InkWell(
++                    onTap: onMore,
++                    customBorder: const CircleBorder(),
++                    child: SizedBox(
++                      width: 42,
++                      height: 42,
++                      child: Icon(
++                        Icons.more_horiz_rounded,
++                        color: AppTheme.textColor(context),
++                      ),
++                    ),
++                  ),
++                ),
++              ],
++            ),
++            const SizedBox(height: 10),
++            SizedBox(
++              width: double.infinity,
++              height: 46,
++              child: FilledButton.icon(
++                onPressed: controller.loading
++                    ? null
++                    : () => unawaited(runPrimaryAction()),
++                icon: controller.loading
++                    ? const SizedBox(
++                        width: 17,
++                        height: 17,
++                        child: CircularProgressIndicator(
++                          strokeWidth: 2,
++                          color: Colors.white,
++                        ),
++                      )
++                    : Icon(actionIcon, size: 18),
++                label: Text(actionLabel),
++              ),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
+ class _ActiveDriverRideSheet extends StatelessWidget {
+   const _ActiveDriverRideSheet({super.key});
+ 
+diff --git a/apps/driver_app/pubspec.yaml b/apps/driver_app/pubspec.yaml
+index c0f3b6e..4c45745 100644
+--- a/apps/driver_app/pubspec.yaml
++++ b/apps/driver_app/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: uber_driver_app
+ description: Rider X com mapas, rotas e navegacao interna baseados em Mapbox.
+ publish_to: 'none'
+-version: 1.0.30+46
++version: 1.0.31+47
+ 
+ environment:
+   sdk: '>=3.6.0 <4.0.0'

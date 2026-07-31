@@ -1,0 +1,3 @@
+RiderX Hotfix 10.40.3 aplicado.
+Correção: Gradle Kotlin DSL, remoção de java.exclude inválido e limpeza automática de Activities legadas.
+Motorista: 1.0.19+35

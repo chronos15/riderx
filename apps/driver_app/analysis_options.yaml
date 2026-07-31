@@ -1,0 +1,8 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+  errors:
+    invalid_use_of_visible_for_testing_member: warning
+    invalid_use_of_protected_member: warning

@@ -1,0 +1,491 @@
+Rider X — Etapa 10.45 — Resultado de validação
+Data de referência: 30/07/2026
+Base: Etapa 10.44 — Navegação Estável
+
+RESUMO
+- Etapa 10.45: 57 aprovadas, 0 avisos, 0 falhas.
+- Contratos Node: 32 testes aprovados, 0 falhas.
+- Gate 10.43: 53 aprovadas, 0 avisos, 0 falhas.
+- Gate 10.42 não estrito: 69 aprovadas, 4 avisos, 0 falhas.
+- Preservação: 1.110 arquivos fora do escopo protegidos por SHA-256.
+- TypeScript/TSX: transpile sintático aprovado nos arquivos alterados.
+- Dart: equilíbrio lexical aprovado nos três arquivos alterados.
+- Python: py_compile aprovado.
+- Shell: bash -n aprovado.
+
+AVISOS DO GATE 10.42
+O pacote completo limpo deriva do ZIP 10.44 e não contém os wrappers/lockfiles regenerados localmente pelo usuário. Esses quatro avisos não representam falha funcional. Ao aplicar o pacote simplificado na pasta atual, wrappers, lockfiles, .env e assinatura permanecem preservados.
+
+LIMITAÇÕES DO AMBIENTE DE GERAÇÃO
+- Flutter/Android build e flutter analyze não executados.
+- Migração 040 e E2E real do Supabase local não executados por ausência de Supabase CLI/Docker/PostgreSQL.
+- Typecheck/build completo do Admin não executado sem instalação integral das dependências; a sintaxe TS/TSX foi validada por transpile.
+- Antes da publicação, execute os comandos quality/local e o build na máquina de desenvolvimento.
+
+
+==============================================================================
+VALIDADOR 10.45
+==============================================================================
+[OK] 01 - arquivo obrigatório: supabase/migrations/040_stage10_45_driver_wallet_reconciliation.sql
+[OK] 02 - arquivo obrigatório: supabase/functions/driver_wallet/index.ts
+[OK] 03 - arquivo obrigatório: supabase/functions/driver_wallet_return/index.ts
+[OK] 04 - arquivo obrigatório: apps/driver_app/lib/services/driver_wallet_service.dart
+[OK] 05 - arquivo obrigatório: apps/driver_app/lib/views/home/driver_wallet_page.dart
+[OK] 06 - arquivo obrigatório: tests/regression/contracts/wallet_reconciliation_contract.test.mjs
+[OK] 07 - arquivo obrigatório: tests/regression/e2e/driver_wallet.e2e.test.mjs
+[OK] 08 - arquivo obrigatório: scripts/run_financial_reconciliation_10_45.ps1
+[OK] 09 - arquivo obrigatório: scripts/run_financial_reconciliation_10_45.sh
+[OK] 10 - arquivo obrigatório: scripts/deploy_stage_10_45.ps1
+[OK] 11 - arquivo obrigatório: scripts/deploy_stage_10_45.sh
+[OK] 12 - arquivo obrigatório: .github/workflows/riderx-financial-reconciliation.yml
+[OK] 13 - arquivo obrigatório: supabase/snippets/040_stage10_45_post_deploy_checks.sql
+[OK] 14 - arquivo obrigatório: artifacts/financial_reconciliation/STAGE_10_45_PRESERVED_FILES.sha256
+[OK] 15 - arquivo obrigatório: README_ETAPA_10_45_CONCILIACAO_CARTEIRA.md
+[OK] 16 - arquivo obrigatório: README_APLICAR_PACOTE_SIMPLIFICADO_10_45.md
+[OK] 17 - arquivo obrigatório: README_PROJETO_COMPLETO_10_45.md
+[OK] 18 - arquivo obrigatório: CHECKLIST_ETAPA_10_45.md
+[OK] 19 - arquivo obrigatório: ETAPA_10_45_APPLIED.txt
+[OK] 20 - RLS nas três tabelas da carteira
+[OK] 21 - razão possui chave idempotente única
+[OK] 22 - taxa física usa saldo negativo
+[OK] 23 - taxa física exige conclusão e pagamento
+[OK] 24 - taxa física possui corte de ativação não retroativo
+[OK] 25 - carteira nasce desativada para rollout seguro
+[OK] 26 - wallet desligada não lança taxa física
+[OK] 27 - limites possuem aviso, bloqueio e recuperação
+[OK] 28 - recuperação automática exige Stripe habilitada
+[OK] 29 - toda corrida digital compensa dívida quando a carteira está ativa
+[OK] 30 - consulta não gera evento Realtime sem mudança de estado
+[OK] 31 - mudança de limites atualiza estados sem cobrança retroativa
+[OK] 32 - motorista bloqueado fica offline
+[OK] 33 - recuperação aceita somente digital pré-pago
+[OK] 34 - repasse digital aplica retenção antes da Stripe
+[OK] 35 - RPC de retenção valida corrida digital e valor bruto
+[OK] 36 - compensação concorrente é serializada por corrida
+[OK] 37 - repasse líquido pode ser wallet_settled
+[OK] 38 - estorno recompõe retenção da carteira
+[OK] 39 - Pix e boleto possuem idempotência Stripe
+[OK] 40 - limites mínimos Stripe são validados por método
+[OK] 41 - idempotência de topup não cruza contas de motorista
+[OK] 42 - webhook concilia regularização
+[OK] 43 - respostas Stripe armazenam somente dados financeiros mínimos
+[OK] 44 - app Motorista exibe saldo e recuperação
+[OK] 45 - ganhos preserva Stripe Connect e adiciona carteira
+[OK] 46 - carteira fica invisível no Motorista enquanto desativada
+[OK] 47 - Admin exibe carteiras e regularizações
+[OK] 48 - Admin permite ajuste auditado por RPC
+[OK] 49 - Admin configura limites e métodos
+[OK] 50 - deploy publica funções com política JWT correta
+[OK] 51 - deploy valida antes de publicar
+[OK] 52 - E2E cobre taxa, bloqueio e liquidação idempotente
+[OK] 53 - Motorista versionado 1.0.45+60
+[OK] 54 - Admin versionado 1.0.5
+[OK] 55 - Cliente permanece 1.0.44+47
+[OK] 56 - arquivos fora do escopo preservados
+[OK] 57 - contratos de regressão aprovados
+
+Resultado: 57 aprovadas, 0 avisos, 0 falhas.
+
+==============================================================================
+CONTRATOS NODE
+==============================================================================
+TAP version 13
+# Subtest: pagamento mantém Stripe como provedor online
+ok 1 - pagamento mantém Stripe como provedor online
+  ---
+  duration_ms: 0.886545
+  type: 'test'
+  ...
+# Subtest: webhook e checkout possuem chaves de idempotência
+ok 2 - webhook e checkout possuem chaves de idempotência
+  ---
+  duration_ms: 0.195109
+  type: 'test'
+  ...
+# Subtest: estorno é tratado como operação persistida
+ok 3 - estorno é tratado como operação persistida
+  ---
+  duration_ms: 0.214488
+  type: 'test'
+  ...
+# Subtest: aceite é concorrente, bloqueado e idempotente
+ok 4 - aceite é concorrente, bloqueado e idempotente
+  ---
+  duration_ms: 1.071479
+  type: 'test'
+  ...
+# Subtest: restauração aceita estados de busca, fila e corrida
+ok 5 - restauração aceita estados de busca, fila e corrida
+  ---
+  duration_ms: 0.273055
+  type: 'test'
+  ...
+# Subtest: agendamento não ocupa trava ativa e possui janela segura
+ok 6 - agendamento não ocupa trava ativa e possui janela segura
+  ---
+  duration_ms: 0.37736
+  type: 'test'
+  ...
+# Subtest: localização rejeita leitura atrasada e fora de ordem
+ok 7 - localização rejeita leitura atrasada e fora de ordem
+  ---
+  duration_ms: 0.147739
+  type: 'test'
+  ...
+# Subtest: finalização exige localização e motivo
+ok 8 - finalização exige localização e motivo
+  ---
+  duration_ms: 0.191093
+  type: 'test'
+  ...
+# Subtest: alteração de rota usa revisão monotônica e aplicação transacional
+ok 9 - alteração de rota usa revisão monotônica e aplicação transacional
+  ---
+  duration_ms: 1.540645
+  type: 'test'
+  ...
+# Subtest: alteração aceita somente estados compatíveis com corrida ativa
+ok 10 - alteração aceita somente estados compatíveis com corrida ativa
+  ---
+  duration_ms: 0.756192
+  type: 'test'
+  ...
+# Subtest: diferença financeira distingue cobrança adicional e estorno
+ok 11 - diferença financeira distingue cobrança adicional e estorno
+  ---
+  duration_ms: 0.312173
+  type: 'test'
+  ...
+# Subtest: cobrança, estorno e repasse usam idempotência vinculada à alteração
+ok 12 - cobrança, estorno e repasse usam idempotência vinculada à alteração
+  ---
+  duration_ms: 0.217273
+  type: 'test'
+  ...
+# Subtest: migration 039 mantém contratos sensíveis
+    # Subtest: perfil protege role
+    ok 1 - perfil protege role
+      ---
+      duration_ms: 1.470871
+      type: 'test'
+      ...
+    # Subtest: perfil protege status
+    ok 2 - perfil protege status
+      ---
+      duration_ms: 0.142421
+      type: 'test'
+      ...
+    # Subtest: motorista protege aprovação
+    ok 3 - motorista protege aprovação
+      ---
+      duration_ms: 0.160869
+      type: 'test'
+      ...
+    # Subtest: motorista protege localização
+    ok 4 - motorista protege localização
+      ---
+      duration_ms: 0.120889
+      type: 'test'
+      ...
+    # Subtest: veículo reabre análise
+    ok 5 - veículo reabre análise
+      ---
+      duration_ms: 0.110154
+      type: 'test'
+      ...
+    # Subtest: documento reabre análise
+    ok 6 - documento reabre análise
+      ---
+      duration_ms: 0.118787
+      type: 'test'
+      ...
+    # Subtest: autoaprovação depende de test mode
+    ok 7 - autoaprovação depende de test mode
+      ---
+      duration_ms: 0.313014
+      type: 'test'
+      ...
+    # Subtest: alteração administrativa audita
+    ok 8 - alteração administrativa audita
+      ---
+      duration_ms: 0.285083
+      type: 'test'
+      ...
+    1..8
+ok 13 - migration 039 mantém contratos sensíveis
+  ---
+  duration_ms: 4.170015
+  type: 'test'
+  ...
+# Subtest: não existe grant público para RPC administrativa
+ok 14 - não existe grant público para RPC administrativa
+  ---
+  duration_ms: 0.396398
+  type: 'test'
+  ...
+# Subtest: carteira usa razão imutável e saldo assinado
+ok 15 - carteira usa razão imutável e saldo assinado
+  ---
+  duration_ms: 0.870431
+  type: 'test'
+  ...
+# Subtest: corrida física lança uma única taxa da plataforma
+ok 16 - corrida física lança uma única taxa da plataforma
+  ---
+  duration_ms: 0.35677
+  type: 'test'
+  ...
+# Subtest: carteira inicia desligada e não altera o fluxo existente antes da ativação
+ok 17 - carteira inicia desligada e não altera o fluxo existente antes da ativação
+  ---
+  duration_ms: 0.354486
+  type: 'test'
+  ...
+# Subtest: corrida digital compensa dívida antes do repasse
+ok 18 - corrida digital compensa dívida antes do repasse
+  ---
+  duration_ms: 0.429968
+  type: 'test'
+  ...
+# Subtest: estorno recompõe somente a retenção efetivamente usada
+ok 19 - estorno recompõe somente a retenção efetivamente usada
+  ---
+  duration_ms: 0.283
+  type: 'test'
+  ...
+# Subtest: limites suspendem ou restringem o motorista sem apagar preferências
+ok 20 - limites suspendem ou restringem o motorista sem apagar preferências
+  ---
+  duration_ms: 0.335918
+  type: 'test'
+  ...
+# Subtest: regularização Pix e boleto é idempotente e conciliada por webhook
+ok 21 - regularização Pix e boleto é idempotente e conciliada por webhook
+  ---
+  duration_ms: 0.538038
+  type: 'test'
+  ...
+# Subtest: cliente não recebe dependência da carteira do motorista
+ok 22 - cliente não recebe dependência da carteira do motorista
+  ---
+  duration_ms: 1.017559
+  type: 'test'
+  ...
+# Subtest: alteração de limites atualiza estados sem lançar cobrança retroativa
+ok 23 - alteração de limites atualiza estados sem lançar cobrança retroativa
+  ---
+  duration_ms: 0.410669
+  type: 'test'
+  ...
+# Subtest: deploy valida primeiro e mantém endpoints públicos explícitos
+ok 24 - deploy valida primeiro e mantém endpoints públicos explícitos
+  ---
+  duration_ms: 0.643414
+  type: 'test'
+  ...
+1..24
+# tests 32
+# suites 0
+# pass 32
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 98.238718
+
+==============================================================================
+GATE 10.43
+==============================================================================
+[OK] 01 - arquivo obrigatório: supabase/migrations/040_stage10_45_driver_wallet_reconciliation.sql
+[OK] 02 - arquivo obrigatório: supabase/functions/driver_wallet/index.ts
+[OK] 03 - arquivo obrigatório: supabase/functions/driver_wallet_return/index.ts
+[OK] 04 - arquivo obrigatório: apps/driver_app/lib/services/driver_wallet_service.dart
+[OK] 05 - arquivo obrigatório: apps/driver_app/lib/views/home/driver_wallet_page.dart
+[OK] 06 - arquivo obrigatório: tests/regression/contracts/wallet_reconciliation_contract.test.mjs
+[OK] 07 - arquivo obrigatório: tests/regression/e2e/driver_wallet.e2e.test.mjs
+[OK] 08 - arquivo obrigatório: scripts/run_financial_reconciliation_10_45.ps1
+[OK] 09 - arquivo obrigatório: scripts/run_financial_reconciliation_10_45.sh
+[OK] 10 - arquivo obrigatório: scripts/deploy_stage_10_45.ps1
+[OK] 11 - arquivo obrigatório: scripts/deploy_stage_10_45.sh
+[OK] 12 - arquivo obrigatório: .github/workflows/riderx-financial-reconciliation.yml
+[OK] 13 - arquivo obrigatório: supabase/snippets/040_stage10_45_post_deploy_checks.sql
+[OK] 14 - arquivo obrigatório: artifacts/financial_reconciliation/STAGE_10_45_PRESERVED_FILES.sha256
+[OK] 15 - arquivo obrigatório: README_ETAPA_10_45_CONCILIACAO_CARTEIRA.md
+[OK] 16 - arquivo obrigatório: README_APLICAR_PACOTE_SIMPLIFICADO_10_45.md
+[OK] 17 - arquivo obrigatório: README_PROJETO_COMPLETO_10_45.md
+[OK] 18 - arquivo obrigatório: CHECKLIST_ETAPA_10_45.md
+[OK] 19 - arquivo obrigatório: ETAPA_10_45_APPLIED.txt
+[OK] 20 - RLS nas três tabelas da carteira
+[OK] 21 - razão possui chave idempotente única
+[OK] 22 - taxa física usa saldo negativo
+[OK] 23 - taxa física exige conclusão e pagamento
+[OK] 24 - taxa física possui corte de ativação não retroativo
+[OK] 25 - carteira nasce desativada para rollout seguro
+[OK] 26 - wallet desligada não lança taxa física
+[OK] 27 - limites possuem aviso, bloqueio e recuperação
+[OK] 28 - recuperação automática exige Stripe habilitada
+[OK] 29 - toda corrida digital compensa dívida quando a carteira está ativa
+[OK] 30 - consulta não gera evento Realtime sem mudança de estado
+[OK] 31 - mudança de limites atualiza estados sem cobrança retroativa
+[OK] 32 - motorista bloqueado fica offline
+[OK] 33 - recuperação aceita somente digital pré-pago
+[OK] 34 - repasse digital aplica retenção antes da Stripe
+[OK] 35 - RPC de retenção valida corrida digital e valor bruto
+[OK] 36 - compensação concorrente é serializada por corrida
+[OK] 37 - repasse líquido pode ser wallet_settled
+[OK] 38 - estorno recompõe retenção da carteira
+[OK] 39 - Pix e boleto possuem idempotência Stripe
+[OK] 40 - limites mínimos Stripe são validados por método
+[OK] 41 - idempotência de topup não cruza contas de motorista
+[OK] 42 - webhook concilia regularização
+[OK] 43 - respostas Stripe armazenam somente dados financeiros mínimos
+[OK] 44 - app Motorista exibe saldo e recuperação
+[OK] 45 - ganhos preserva Stripe Connect e adiciona carteira
+[OK] 46 - carteira fica invisível no Motorista enquanto desativada
+[OK] 47 - Admin exibe carteiras e regularizações
+[OK] 48 - Admin permite ajuste auditado por RPC
+[OK] 49 - Admin configura limites e métodos
+[OK] 50 - deploy publica funções com política JWT correta
+[OK] 51 - deploy valida antes de publicar
+[OK] 52 - E2E cobre taxa, bloqueio e liquidação idempotente
+[OK] 53 - Motorista versionado 1.0.45+60
+[OK] 54 - Admin versionado 1.0.5
+[OK] 55 - Cliente permanece 1.0.44+47
+[OK] 56 - arquivos fora do escopo preservados
+[OK] 57 - contratos de regressão aprovados
+
+Resultado: 57 aprovadas, 0 avisos, 0 falhas.
+[OK] 01 - arquivo obrigatório: tests/regression/README.md
+[OK] 02 - arquivo obrigatório: tests/regression/.env.example
+[OK] 03 - arquivo obrigatório: tests/regression/lib/env.mjs
+[OK] 04 - arquivo obrigatório: tests/regression/lib/supabase_http.mjs
+[OK] 05 - arquivo obrigatório: tests/regression/lib/test_context.mjs
+[OK] 06 - arquivo obrigatório: tests/regression/contracts/security_contract.test.mjs
+[OK] 07 - arquivo obrigatório: tests/regression/contracts/ride_contract.test.mjs
+[OK] 08 - arquivo obrigatório: tests/regression/contracts/payment_contract.test.mjs
+[OK] 09 - arquivo obrigatório: tests/regression/contracts/route_change_contract.test.mjs
+[OK] 10 - arquivo obrigatório: tests/regression/e2e/security_rls.e2e.test.mjs
+[OK] 11 - arquivo obrigatório: tests/regression/e2e/ride_lifecycle.e2e.test.mjs
+[OK] 12 - arquivo obrigatório: tests/regression/e2e/scheduled_ride.e2e.test.mjs
+[OK] 13 - arquivo obrigatório: apps/client_app/test/regression/ride_state_regression_test.dart
+[OK] 14 - arquivo obrigatório: apps/driver_app/test/regression/driver_ride_state_regression_test.dart
+[OK] 15 - arquivo obrigatório: scripts/run_regression_10_43.ps1
+[OK] 16 - arquivo obrigatório: scripts/run_regression_10_43.sh
+[OK] 17 - arquivo obrigatório: scripts/verify_stage_10_43.py
+[OK] 18 - arquivo obrigatório: .github/workflows/riderx-regression.yml
+[OK] 19 - arquivo obrigatório: artifacts/regression/STAGE_10_43_FUNCTIONAL_BASELINE.sha256
+[OK] 20 - arquivo obrigatório: README_ETAPA_10_43_REGRESSION.md
+[OK] 21 - arquivo obrigatório: README_APLICAR_PACOTE_SIMPLIFICADO_10_43.md
+[OK] 22 - arquivo obrigatório: CHECKLIST_ETAPA_10_43.md
+[OK] 23 - arquivo obrigatório: ETAPA_10_43_APPLIED.txt
+[OK] 24 - PowerShell possui modos contracts/local/remote/all
+[OK] 25 - PowerShell executa reset local
+[OK] 26 - PowerShell grava LAST_RUN
+[OK] 27 - PowerShell respeita lockfile Flutter
+[OK] 28 - Shell respeita lockfile Flutter
+[OK] 29 - Shell não mascara falha de npm ci
+[OK] 30 - Shell usa modo estrito
+[OK] 31 - alvo remoto exige confirmação destrutiva
+[OK] 32 - alvo remoto exige marcador
+[OK] 33 - produção é recusada pelo marcador
+[OK] 34 - contexto usa prefixo e2e
+[OK] 35 - cleanup remove usuários de teste
+[OK] 36 - workflow usa Supabase local
+[OK] 37 - workflow fixa Supabase CLI
+[OK] 38 - workflow roda contratos
+[OK] 39 - workflow roda E2E
+[OK] 40 - tests/regression/contracts/security_contract.test.mjs usa node:test
+[OK] 41 - tests/regression/contracts/ride_contract.test.mjs usa node:test
+[OK] 42 - tests/regression/contracts/payment_contract.test.mjs usa node:test
+[OK] 43 - tests/regression/contracts/route_change_contract.test.mjs usa node:test
+[OK] 44 - tests/regression/e2e/security_rls.e2e.test.mjs é opt-in
+[OK] 45 - tests/regression/e2e/security_rls.e2e.test.mjs possui cleanup
+[OK] 46 - tests/regression/e2e/ride_lifecycle.e2e.test.mjs é opt-in
+[OK] 47 - tests/regression/e2e/ride_lifecycle.e2e.test.mjs possui cleanup
+[OK] 48 - tests/regression/e2e/scheduled_ride.e2e.test.mjs é opt-in
+[OK] 49 - tests/regression/e2e/scheduled_ride.e2e.test.mjs possui cleanup
+[OK] 50 - baseline funcional delegado à Etapa 10.45
+[OK] 51 - 22 testes de contrato passam
+[OK] 52 - Release Candidate 10.42 continua válido
+[OK] 53 - Segurança 10.41 continua válida
+
+Resultado: 53 aprovadas, 0 avisos, 0 falhas.
+
+==============================================================================
+GATE 10.42
+==============================================================================
+[OK] 01 - arquivo obrigatório: .fvmrc
+[OK] 02 - arquivo obrigatório: .nvmrc
+[OK] 03 - arquivo obrigatório: .java-version
+[OK] 04 - arquivo obrigatório: .gitattributes
+[OK] 05 - arquivo obrigatório: .gitignore
+[OK] 06 - arquivo obrigatório: riderx-toolchain.lock.json
+[OK] 07 - arquivo obrigatório: scripts/check_toolchain_10_42.py
+[OK] 08 - arquivo obrigatório: scripts/prepare_release_env_10_42.py
+[OK] 09 - arquivo obrigatório: scripts/generate_lockfiles_10_42.ps1
+[OK] 10 - arquivo obrigatório: scripts/generate_lockfiles_10_42.sh
+[OK] 11 - arquivo obrigatório: scripts/release_toolchain_10_42.ps1
+[OK] 12 - arquivo obrigatório: scripts/verify_release_candidate_10_42.py
+[OK] 13 - arquivo obrigatório: scripts/verify_release_candidate_10_42.ps1
+[OK] 14 - arquivo obrigatório: scripts/verify_release_candidate_10_42.sh
+[OK] 15 - arquivo obrigatório: scripts/build_release_candidate_10_42.ps1
+[OK] 16 - arquivo obrigatório: scripts/build_release_candidate_10_42.sh
+[OK] 17 - arquivo obrigatório: .github/workflows/riderx-quality-gate.yml
+[OK] 18 - arquivo obrigatório: .github/workflows/riderx-release-candidate.yml
+[OK] 19 - arquivo obrigatório: artifacts/release_candidate/STAGE_10_42_FUNCTIONAL_BASELINE.sha256
+[OK] 20 - toolchain fixa flutter=3.38.6
+[OK] 21 - toolchain fixa dart=3.10.7
+[OK] 22 - toolchain fixa node=22.16.0
+[OK] 23 - toolchain fixa npm=10.9.2
+[OK] 24 - toolchain fixa java=21
+[OK] 25 - toolchain fixa gradle=8.13
+[OK] 26 - toolchain fixa androidGradlePlugin=8.13.2
+[OK] 27 - toolchain fixa kotlin=2.3.10
+[OK] 28 - toolchain fixa androidNdk=28.2.13676358
+[OK] 29 - toolchain fixa gradleDistributionSha256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78
+[OK] 30 - toolchain fixa gradleWrapperJarSha256=81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f
+[OK] 31 - .fvmrc fixa Flutter 3.38.6
+[OK] 32 - .nvmrc fixa Node 22.16.0
+[OK] 33 - .java-version fixa Java 21
+[OK] 34 - Cliente versionado a partir de 1.0.42+46
+[OK] 35 - Motorista versionado a partir de 1.0.42+58
+[OK] 36 - Admin versionado a partir de 1.0.4
+[OK] 37 - Admin packageManager fixo
+[OK] 38 - Admin Node fixo
+[OK] 39 - Admin npm fixo
+[OK] 40 - Admin possui typecheck
+[OK] 41 - client_app: NDK fixo em gradle.properties
+[OK] 42 - client_app: build lê NDK centralizado
+[OK] 43 - client_app: compileSdk 36
+[OK] 44 - client_app: targetSdk 36
+[OK] 45 - client_app: minSdk 24
+[OK] 46 - client_app: Gradle 8.13
+[OK] 47 - client_app: AGP 8.13.2
+[OK] 48 - client_app: Kotlin 2.3.10
+[OK] 49 - client_app: checksum da distribuição Gradle
+[OK] 50 - driver_app: NDK fixo em gradle.properties
+[OK] 51 - driver_app: build lê NDK centralizado
+[OK] 52 - driver_app: compileSdk 36
+[OK] 53 - driver_app: targetSdk 36
+[OK] 54 - driver_app: minSdk 24
+[OK] 55 - driver_app: Gradle 8.13
+[OK] 56 - driver_app: AGP 8.13.2
+[OK] 57 - driver_app: Kotlin 2.3.10
+[OK] 58 - driver_app: checksum da distribuição Gradle
+[OK] 59 - .gitignore protege .env
+[OK] 60 - .gitignore protege key.properties
+[OK] 61 - .gitignore protege *.jks
+[OK] 62 - .gitignore protege *.keystore
+[OK] 63 - .gitignore protege node_modules/
+[OK] 64 - .gitignore protege build/
+[OK] 65 - .gitignore protege release-output/
+[OK] 66 - .gitignore preserva !**/pubspec.lock
+[OK] 67 - .gitignore preserva !**/package-lock.json
+[OK] 68 - Etapa 10.41 continua válida
+[OK] 69 - Hotfix 10.40.38 continua válido
+[WARN] client_app: wrapper JAR ainda precisa ser atualizado — atual=16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da; execute generate_lockfiles_10_42
+[WARN] driver_app: wrapper JAR ainda precisa ser atualizado — atual=16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da; execute generate_lockfiles_10_42
+[WARN] lockfiles ainda pendentes — execute scripts/generate_lockfiles_10_42.ps1 em ambiente com Flutter e npm públicos
+[WARN] baseline funcional disponível — use --enforce-functional-baseline para validar o pacote da Etapa 10.42
+
+Resultado: 69 aprovadas, 4 avisos, 0 falhas.

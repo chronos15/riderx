@@ -1,0 +1,16 @@
+RiderX Hotfix 10.40.6
+
+Alterados:
+- apps/driver_app/pubspec.yaml
+- apps/driver_app/lib/views/home/driver_operation_page.dart
+- apps/driver_app/lib/widgets/mapbox_app_map_view.dart
+- apps/driver_app/lib/services/native_mapbox_navigation_service.dart
+- apps/driver_app/android/app/src/main/AndroidManifest.xml
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/MainActivity.kt
+- scripts/run_hotfix_10_40_5_native_navigation_ui.ps1
+
+Adicionados:
+- scripts/run_hotfix_10_40_6_integrated_navigation.ps1
+- README_HOTFIX_ETAPA_10_40_6_MAPBOX_INTEGRADO.md
+- MANIFEST_HOTFIX_10_40_6.txt
+- HOTFIX_10_40_6_APPLIED.txt

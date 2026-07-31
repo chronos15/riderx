@@ -1,0 +1,2 @@
+RiderX Hotfix 10.40.35 aplicado sobre o Hotfix 10.40.34.
+Adiciona localização atual rápida, seleção de pontos viários de embarque e alteração segura de origem/destino com recálculo e ajuste financeiro online.

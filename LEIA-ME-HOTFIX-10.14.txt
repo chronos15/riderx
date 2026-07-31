@@ -1,0 +1,10 @@
+RiderX Hotfix 10.14
+
+1. Extraia este projeto ou o patch sobre o Hotfix 10.13.
+2. Execute:
+   powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_14_client.ps1
+3. Reinstale o app Cliente.
+
+Não execute db push e não publique Edge Functions.
+
+Detalhes: README_HOTFIX_ETAPA_10_14_FORMULARIO_CARTAO_ESTAVEL.md

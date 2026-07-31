@@ -1,0 +1,12 @@
+apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
+apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt
+apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
+apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
+apps/driver_app/lib/controllers/driver_controller.dart
+docs/HOTFIX_10_40_31_MAPBOX_OFFICIAL_FLOW_NO_TRAIL.md
+scripts/apply_hotfix_10_40_31_mapbox_official_flow.ps1
+scripts/validate_hotfix_10_40_31_mapbox_official_flow.ps1
+scripts/verify_hotfix_10_40_31.py
+patches/RiderX_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail.patch
+HOTFIX_10_40_31_APPLIED.txt
+MANIFEST_HOTFIX_10_40_31.txt

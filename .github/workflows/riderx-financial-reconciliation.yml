@@ -1,0 +1,23 @@
+name: RiderX Financial Reconciliation 10.45
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'apps/driver_app/**'
+      - 'apps/admin_panel/**'
+      - 'tests/regression/**'
+      - 'scripts/**'
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/verify_stage_10_45.py --enforce-preserved
+      - run: node --test --test-reporter=spec tests/regression/contracts/*.test.mjs

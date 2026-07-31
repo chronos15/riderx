@@ -1,0 +1,16 @@
+Hotfix 10.40.34 aplicado sobre o RiderX 10.40.33.
+
+Objetivo: eliminar o movimento de 260 ms seguido de pausa no mapa do cliente.
+
+Resultado:
+- duração adaptativa pelo intervalo real;
+- animação nativa Kotlin;
+- movimento projetado na polyline;
+- bearing suave com resposta rápida em curvas;
+- precisão real;
+- gap longo e recuo tratados;
+- updateDriverLocation separado;
+- menos rebuilds Flutter;
+- nenhuma alteração no app motorista, pagamentos ou backend.
+
+Consulte docs/HOTFIX_10_40_34_CLIENT_MAP_FLUIDITY.md.

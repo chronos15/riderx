@@ -1,0 +1,2 @@
+Hotfix 10.40.19 aplicado.
+Resumo superior do Motorista em coluna à esquerda e dados do cliente no card inferior.

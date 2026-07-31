@@ -1,0 +1,32 @@
+RIDER X - HOTFIX 10.13
+TECLADO ESTAVEL E CAMPOS DE CARTAO AMPLIADOS
+
+O QUE CORRIGE
+- Tela piscando ao abrir o teclado nos campos seguros do Mercado Pago.
+- Formulario sendo truncado durante o redimensionamento do Android.
+- Numero, validade e CVV com area de toque/altura pequena.
+
+COMO EXECUTAR
+Na raiz do projeto:
+
+powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_13_client.ps1
+
+Ou manualmente:
+
+cd apps\client_app
+fvm flutter clean
+fvm flutter pub get
+fvm flutter run
+
+APK:
+
+fvm flutter build apk --release
+
+NAO E NECESSARIO
+- supabase db push
+- publicar Edge Functions
+- recompilar Motorista ou Painel Admin
+
+VERSAO
+Cliente 1.0.10+25
+Backend permanece 10.11

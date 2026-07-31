@@ -1,0 +1,12 @@
+Base requerida: RiderX Hotfix 10.40.3
+
+Arquivos alterados:
+- apps/driver_app/android/app/build.gradle.kts
+- apps/driver_app/pubspec.yaml
+
+Arquivos adicionados:
+- scripts/run_hotfix_10_40_4_firebase_messaging.ps1
+- scripts/validate_hotfix_10_40_4.py
+- scripts/verify_hotfix_10_40_4.ps1
+- README_HOTFIX_ETAPA_10_40_4_FIREBASE_MESSAGING_CLASSPATH.md
+- HOTFIX_10_40_4_APPLIED.txt

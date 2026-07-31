@@ -1,0 +1,9 @@
+RiderX Hotfix 10.39.12 aplicado.
+
+Correções:
+- removida a combinação inválida de shape + borderRadius no Material dos botões de navegação;
+- restaurada a renderização dos controles NAV/TOP, 2D/3D, recentralização, som e menu;
+- mantidos os cards claros e a remoção das linhas verdes do Hotfix 10.39.11.
+
+Versão driver_app: 1.0.14+30
+Base: Hotfix 10.39.11

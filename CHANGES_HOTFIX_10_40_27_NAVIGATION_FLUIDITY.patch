@@ -1,0 +1,348 @@
+--- /mnt/data/original_one/RiderXEmbeddedFreeDriveMap.kt	2026-07-28 13:43:49.413942686 +0000
++++ apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt	2026-07-28 13:42:19.173940926 +0000
+@@ -83,6 +83,7 @@
+ import java.net.HttpURLConnection
+ import java.net.URL
+ import java.util.concurrent.Executors
++import java.util.concurrent.atomic.AtomicLong
+ import org.json.JSONObject
+ 
+ private const val STANDARD_BASEMAP_IMPORT_ID = "basemap"
+@@ -208,6 +209,17 @@
+     private var latestEnhancedLocation: Location? = null
+     private var lastPresentedEnhancedLocation: Location? = null
+     private var lastPresentedTimestampMillis: Long = 0L
++    private var expectedEnhancedIntervalMillis: Long = 1_000L
++    private var lastEnhancedArrivalElapsedMillis: Long = 0L
++    private var filteredVisualBearing: Double? = null
++    private var lastFlutterTelemetryAtMillis: Long = 0L
++    private val enhancedFixCount = AtomicLong(0L)
++    private var rawFixCount = 0L
++    private var rerouteRequestCount = 0L
++    private var rerouteCooldownIgnoredCount = 0L
++    private var locationCallbackTotalNanos = 0L
++    private var locationCallbackMaxNanos = 0L
++    private var lastMetricsReportAtMillis = 0L
+     private var nativeNavigationRoutes: List<NavigationRoute> = emptyList()
+     private var nativePrimaryPoints: List<Point> = emptyList()
+     private var nativeRouteOptions: List<NativeRouteOption> = emptyList()
+@@ -239,6 +251,7 @@
+         override fun onNewRawLocation(rawLocation: Location) {
+             if (disposed) return
+             latestRawLocation = rawLocation
++            rawFixCount += 1
+ 
+             // O enhancedLocation pode permanecer temporariamente casado na
+             // rota antiga. Para detectar uma rua realmente diferente usamos o
+@@ -278,59 +291,66 @@
+         enhancedLocation: Location,
+         keyPoints: List<Location>,
+     ) {
+-        // LocationMatcherResult entrega com.mapbox.common.location.Location,
+-        // não android.location.Location. O timestamp UTC é obrigatório no tipo
+-        // Common e mantém a ordenação dos fixes sem acessar APIs exclusivas do
+-        // Location Android (elapsedRealtimeNanos, distanceTo, accuracy etc.).
++        val callbackStarted = System.nanoTime()
+         val fixTimestampMillis = enhancedLocation.timestamp
+-        if (
+-            lastPresentedTimestampMillis > 0L &&
+-            fixTimestampMillis <= lastPresentedTimestampMillis
+-        ) {
+-            return
+-        }
++        if (lastPresentedTimestampMillis > 0L && fixTimestampMillis <= lastPresentedTimestampMillis) return
+ 
+-        val previous = lastPresentedEnhancedLocation
+-        val elapsedMillis = if (previous == null || lastPresentedTimestampMillis <= 0L) {
+-            400L
++        val nowElapsed = SystemClock.elapsedRealtime()
++        val arrivalInterval = if (lastEnhancedArrivalElapsedMillis == 0L) {
++            expectedEnhancedIntervalMillis
+         } else {
+-            (fixTimestampMillis - lastPresentedTimestampMillis)
+-                .coerceIn(220L, 650L)
++            (nowElapsed - lastEnhancedArrivalElapsedMillis).coerceIn(250L, 2_500L)
+         }
+-        var displayLocation = enhancedLocation.toBuilder().build()
++        lastEnhancedArrivalElapsedMillis = nowElapsed
++        expectedEnhancedIntervalMillis = (
++            expectedEnhancedIntervalMillis * 0.72 + arrivalInterval * 0.28
++        ).toLong().coerceIn(450L, 1_500L)
+ 
++        val previous = lastPresentedEnhancedLocation
++        var displayLocation = enhancedLocation.toBuilder().build()
+         if (previous != null) {
+             val movedMeters = distanceMeters(previous, enhancedLocation)
+-            val speedMps = maxOf(
+-                previous.speed ?: 0.0,
+-                enhancedLocation.speed ?: 0.0,
+-            )
+-            val horizontalAccuracy =
+-                enhancedLocation.horizontalAccuracy
+-                    ?: previous.horizontalAccuracy
+-                    ?: 15.0
+-            val jitterRadius = maxOf(
+-                0.9,
+-                minOf(2.4, horizontalAccuracy * 0.055),
+-            )
+-            val previousBearing = previous.bearing
+-
+-            // Parado ou quase parado, mantém o course anterior e não deixa a
+-            // seta oscilar por ruído de GNSS/map matching.
+-            if (
+-                speedMps < 0.75 &&
+-                movedMeters <= jitterRadius &&
+-                previousBearing != null
+-            ) {
+-                displayLocation = displayLocation
+-                    .toBuilder()
+-                    .bearing(previousBearing)
+-                    .build()
++            val speedMps = maxOf(previous.speed ?: 0.0, enhancedLocation.speed ?: 0.0)
++            val accuracy = enhancedLocation.horizontalAccuracy ?: previous.horizontalAccuracy ?: 15.0
++            val stale = kotlin.math.abs(System.currentTimeMillis() - fixTimestampMillis) > 4_000L
++            val jitterRadius = maxOf(1.0, minOf(3.0, accuracy * 0.08))
++            val measuredBearing = enhancedLocation.bearing
++            val routeBearing = bearingBetween(previous, enhancedLocation)
++            val targetBearing = when {
++                speedMps < 0.45 || movedMeters <= jitterRadius || stale || accuracy > 35.0 -> filteredVisualBearing ?: previous.bearing
++                measuredBearing != null && measuredBearing.isFinite() -> measuredBearing
++                movedMeters >= 2.0 -> routeBearing
++                else -> filteredVisualBearing ?: previous.bearing
++            }
++            if (targetBearing != null) {
++                val previousFiltered = filteredVisualBearing ?: previous.bearing ?: targetBearing
++                val angularDelta = shortestAngleDelta(previousFiltered, targetBearing)
++                val response = when {
++                    speedMps < 1.0 -> 0.10
++                    kotlin.math.abs(angularDelta) > 55.0 -> 0.58
++                    kotlin.math.abs(angularDelta) > 22.0 -> 0.40
++                    else -> 0.24
++                }
++                filteredVisualBearing = normalizeBearing(previousFiltered + angularDelta * response)
++                displayLocation = displayLocation.toBuilder().bearing(filteredVisualBearing).build()
+             }
++        } else {
++            filteredVisualBearing = enhancedLocation.bearing
++        }
++
++        val speedMps = displayLocation.speed ?: 0.0
++        val accuracy = displayLocation.horizontalAccuracy ?: 15.0
++        val transitionBudget = (expectedEnhancedIntervalMillis - 55L).coerceIn(360L, 1_350L)
++        val positionDuration = when {
++            speedMps < 0.35 || accuracy > 40.0 -> minOf(transitionBudget, 650L)
++            speedMps > 16.7 -> maxOf(420L, transitionBudget - 80L)
++            else -> transitionBudget
++        }
++        val bearingDuration = when {
++            speedMps < 0.8 -> minOf(positionDuration, 500L)
++            else -> (positionDuration * 0.88).toLong().coerceAtLeast(320L)
+         }
+ 
+-        val positionDuration = (elapsedMillis - 24L).coerceIn(240L, 390L)
+-        val bearingDuration = (elapsedMillis - 48L).coerceIn(220L, 360L)
+         navigationLocationProvider.changePosition(
+             location = displayLocation,
+             keyPoints = keyPoints,
+@@ -340,6 +360,58 @@
+         lastPresentedEnhancedLocation = displayLocation
+         lastPresentedTimestampMillis = fixTimestampMillis
+         recordTraveledTrail(displayLocation)
++        emitThrottledNativeTelemetry(displayLocation, nowElapsed)
++
++        enhancedFixCount.incrementAndGet()
++        val elapsedNanos = System.nanoTime() - callbackStarted
++        locationCallbackTotalNanos += elapsedNanos
++        locationCallbackMaxNanos = maxOf(locationCallbackMaxNanos, elapsedNanos)
++        reportDebugMetricsIfDue(nowElapsed)
++    }
++
++    private fun normalizeBearing(value: Double): Double = ((value % 360.0) + 360.0) % 360.0
++
++    private fun shortestAngleDelta(from: Double, to: Double): Double =
++        ((normalizeBearing(to) - normalizeBearing(from) + 540.0) % 360.0) - 180.0
++
++    private fun bearingBetween(from: Location, to: Location): Double {
++        val fromLat = Math.toRadians(from.latitude)
++        val toLat = Math.toRadians(to.latitude)
++        val deltaLng = Math.toRadians(to.longitude - from.longitude)
++        val y = kotlin.math.sin(deltaLng) * kotlin.math.cos(toLat)
++        val x = kotlin.math.cos(fromLat) * kotlin.math.sin(toLat) -
++            kotlin.math.sin(fromLat) * kotlin.math.cos(toLat) * kotlin.math.cos(deltaLng)
++        return normalizeBearing(Math.toDegrees(kotlin.math.atan2(y, x)))
++    }
++
++    private fun emitThrottledNativeTelemetry(location: Location, nowElapsed: Long) {
++        if (nowElapsed - lastFlutterTelemetryAtMillis < 750L) return
++        lastFlutterTelemetryAtMillis = nowElapsed
++        channel.invokeMethod(
++            "nativeNavigationTelemetry",
++            mapOf(
++                "latitude" to location.latitude,
++                "longitude" to location.longitude,
++                "bearing" to (location.bearing ?: 0.0),
++                "speed" to (location.speed ?: 0.0),
++                "accuracy" to (location.horizontalAccuracy ?: 0.0),
++                "offRoute" to offRoute,
++                "timestamp" to location.timestamp,
++            ),
++        )
++    }
++
++    private fun reportDebugMetricsIfDue(nowElapsed: Long) {
++        if (!BuildConfig.DEBUG || nowElapsed - lastMetricsReportAtMillis < 10_000L) return
++        lastMetricsReportAtMillis = nowElapsed
++        val fixes = enhancedFixCount.get().coerceAtLeast(1L)
++        android.util.Log.d(
++            "RiderXNavMetrics",
++            "enhancedFixes=$fixes rawFixes=$rawFixCount expectedIntervalMs=$expectedEnhancedIntervalMillis " +
++                "callbackAvgMs=${locationCallbackTotalNanos / fixes / 1_000_000.0} " +
++                "callbackMaxMs=${locationCallbackMaxNanos / 1_000_000.0} trailPoints=${traveledTrailPoints.size} " +
++                "reroutes=$rerouteRequestCount cooldownIgnored=$rerouteCooldownIgnoredCount",
++        )
+     }
+ 
+     private fun recordTraveledTrail(location: Location) {
+@@ -360,14 +432,14 @@
+                 point.longitude(),
+                 result,
+             )
+-            if (result[0] < 5.5f) return
++            if (result[0] < adaptiveTrailSpacingMeters(location).toFloat()) return
+         }
+         traveledTrailPoints += point
+ 
+         // Limita memória e custo de serialização da annotation em viagens
+         // longas. Pontos antigos são decimados, preservando início e fim.
+-        if (traveledTrailPoints.size > 2_400) {
+-            val compacted = ArrayList<Point>(1_300)
++        if (traveledTrailPoints.size > 900) {
++            val compacted = ArrayList<Point>(500)
+             traveledTrailPoints.forEachIndexed { index, trailPoint ->
+                 if (
+                     index == 0 ||
+@@ -382,6 +454,17 @@
+         }
+     }
+ 
++
++    private fun adaptiveTrailSpacingMeters(location: Location): Double {
++        val speed = location.speed ?: 0.0
++        return when {
++            speed < 0.5 -> 6.0
++            speed < 4.2 -> 4.0
++            speed < 16.7 -> 6.0
++            else -> 10.0
++        }
++    }
++
+     private fun distanceMeters(from: Location, to: Location): Double {
+         val result = FloatArray(1)
+         android.location.Location.distanceBetween(
+@@ -434,7 +517,7 @@
+             mapView.postDelayed({
+                 if (disposed || !offRoute || revision != offRouteRevision) return@postDelayed
+                 triggerForcedNativeReroute("off_route")
+-            }, 850L)
++            }, 1_800L)
+         }
+     }
+ 
+@@ -933,13 +1016,14 @@
+         // no Mapbox Standard do Live Nav. O modo visual não participa da escolha
+         // das cores; somente o tema claro/escuro do aplicativo.
+         val palette = routePalette()
+-        val routeLayerId = "riderx-native-route-base-${++routeLayerGeneration}"
+-        val nextManager = mapView.annotations.createPolylineAnnotationManager(
++        val routeLayerId = "riderx-native-route-base"
++        val nextManager = routeManager ?: mapView.annotations.createPolylineAnnotationManager(
+             AnnotationConfig(
+                 layerId = routeLayerId,
+                 belowLayerId = LocationComponentConstants.LOCATION_INDICATOR_LAYER,
+             )
+-        )
++        ).also { routeManager = it }
++        nextManager.deleteAll()
+         val nextRouteIds = mutableMapOf<String, String>()
+ 
+         nextManager.addClickListener(
+@@ -982,14 +1066,7 @@
+ 
+         keepLayerBelowNativePuck(routeLayerId)
+ 
+-        val previous = routeManager
+-        routeManager = nextManager
+         renderedRouteSignature = signature
+-        previous?.let { old ->
+-            mapView.post {
+-                if (!disposed) runCatching { mapView.annotations.removeAnnotationManager(old) }
+-            }
+-        }
+ 
+         renderedProgressSegmentIndex = renderedProgressSegmentIndex
+             .coerceIn(0, (primary.size - 2).coerceAtLeast(0))
+@@ -1030,13 +1107,7 @@
+     ) {
+         if (!styleReady || disposed) return
+         if (!showRoute || primary.size < 2) {
+-            val previous = remainingRouteManager
+-            remainingRouteManager = null
+-            previous?.let { old ->
+-                mapView.post {
+-                    if (!disposed) runCatching { mapView.annotations.removeAnnotationManager(old) }
+-                }
+-            }
++            remainingRouteManager?.deleteAll()
+             return
+         }
+ 
+@@ -1055,16 +1126,17 @@
+         }
+         if (remaining.size < 2) return
+ 
+-        val layerId = "riderx-native-route-remaining-${++remainingRouteLayerGeneration}"
+-        val nextManager = mapView.annotations.createPolylineAnnotationManager(
++        val layerId = "riderx-native-route-remaining"
++        val nextManager = remainingRouteManager ?: mapView.annotations.createPolylineAnnotationManager(
+             AnnotationConfig(
+                 layerId = layerId,
+                 belowLayerId = LocationComponentConstants.LOCATION_INDICATOR_LAYER,
+             )
+-        )
++        ).also { remainingRouteManager = it }
++        nextManager.deleteAll()
+ 
+         if (traveledTrailPoints.size >= 2) {
+-            val trail = traveledTrailPoints.toList()
++            val trail: List<Point> = traveledTrailPoints
+             nextManager.create(
+                 PolylineAnnotationOptions()
+                     .withPoints(trail)
+@@ -1132,13 +1204,6 @@
+         }
+ 
+         keepLayerBelowNativePuck(layerId)
+-        val previous = remainingRouteManager
+-        remainingRouteManager = nextManager
+-        previous?.let { old ->
+-            mapView.post {
+-                if (!disposed) runCatching { mapView.annotations.removeAnnotationManager(old) }
+-            }
+-        }
+     }
+ 
+     private fun renderEndpoints() {
+@@ -1370,8 +1435,12 @@
+ 
+     private fun triggerForcedNativeReroute(reason: String) {
+         val now = SystemClock.elapsedRealtime()
+-        if (now - lastRouteCorridorRerouteAtMillis < 2_800L) return
++        if (nativeRouteRequestInFlight || now - lastRouteCorridorRerouteAtMillis < 8_000L) {
++            rerouteCooldownIgnoredCount += 1
++            return
++        }
+         lastRouteCorridorRerouteAtMillis = now
++        rerouteRequestCount += 1
+ 
+         // Libera a chave do destino para garantir uma rota nova a partir do
+         // fix map-matched mais recente. A navegação visual continua local.

@@ -1,0 +1,7 @@
+RiderX Hotfix 10.40.33 aplicado.
+
+- GPS obrigatório ao abrir, restaurar corrida e ficar online.
+- Chamada visível sobre o Free Drive.
+- Camera FOLLOWING estabilizada próximo às curvas.
+- Polyline oficial abaixo do puck.
+- Sem migration ou deploy de Edge Function.

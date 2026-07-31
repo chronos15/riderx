@@ -1,0 +1,2 @@
+RiderX Hotfix 10.40.26 aplicado.
+Todos os overlays da navegação usam auto-fade conjunto, a rota percorrida vira um rastro transparente, Live Nav. e modo clássico compartilham a mesma paleta e o puck 3D foi substituído por seta nativa.

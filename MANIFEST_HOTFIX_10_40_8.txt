@@ -1,0 +1,22 @@
+RiderX Hotfix 10.40.8 — puck nativo do Mapbox
+
+BASE: RiderX Hotfix 10.40.7
+VERSÃO MOTORISTA: 1.0.24+40
+
+ALTERADOS:
+- apps/driver_app/lib/widgets/mapbox_app_map_view.dart
+- apps/driver_app/pubspec.yaml
+
+REMOVIDO:
+- apps/driver_app/assets/vehicles/navigation_arrow.png
+
+ADICIONADOS:
+- README_HOTFIX_ETAPA_10_40_8_PUCK_NATIVO_MAPBOX.md
+- MANIFEST_HOTFIX_10_40_8.txt
+- scripts/run_hotfix_10_40_8_native_mapbox_puck.ps1
+- scripts/verify_hotfix_10_40_8.py
+
+BACKEND:
+- Sem migration
+- Sem db push
+- Sem deploy de Edge Function

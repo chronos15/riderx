@@ -1,0 +1,62 @@
+-- RiderX 10.40.37 - exemplo para executar uma única vez no SQL Editor.
+-- Substitua os dois valores entre <...> antes de executar.
+-- O secret deve ser o mesmo usado em:
+-- npx supabase secrets set SCHEDULE_CRON_SECRET="..."
+
+create extension if not exists pg_net with schema extensions;
+create extension if not exists pg_cron;
+create extension if not exists supabase_vault;
+
+select vault.create_secret(
+  'https://<PROJECT_REF>.supabase.co',
+  'riderx_project_url',
+  'URL usada pelo processador de viagens agendadas'
+)
+where not exists (
+  select 1 from vault.decrypted_secrets where name = 'riderx_project_url'
+);
+
+select vault.create_secret(
+  '<SCHEDULE_CRON_SECRET>',
+  'riderx_schedule_cron_secret',
+  'Autorização do processador de viagens agendadas'
+)
+where not exists (
+  select 1 from vault.decrypted_secrets
+  where name = 'riderx_schedule_cron_secret'
+);
+
+select cron.unschedule(jobid)
+from cron.job
+where jobname = 'riderx-process-scheduled-rides';
+
+select cron.schedule(
+  'riderx-process-scheduled-rides',
+  '* * * * *',
+  $job$
+  select net.http_post(
+    url := (
+      select decrypted_secret
+      from vault.decrypted_secrets
+      where name = 'riderx_project_url'
+      limit 1
+    ) || '/functions/v1/process_scheduled_rides',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-riderx-cron-secret', (
+        select decrypted_secret
+        from vault.decrypted_secrets
+        where name = 'riderx_schedule_cron_secret'
+        limit 1
+      )
+    ),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 15000
+  );
+  $job$
+);
+
+-- Conferência:
+select jobid, jobname, schedule, active
+from cron.job
+where jobname = 'riderx-process-scheduled-rides';

@@ -1,0 +1,17 @@
+RiderX Hotfix 10.40.23 — Live Nav. opcional
+
+Arquivos alterados/adicionados:
+- apps/driver_app/pubspec.yaml | sha256=bb51dfe4e154a4b3b7a82b38e2cae79ed52154f5594f59a0c2a8613fcaae48db
+- apps/driver_app/lib/services/navigation_preference_service.dart | sha256=ef2f438adda2fcfb998ccacdf7f60c2c9fbfb9aac82b67411e29454656dcf0ad
+- apps/driver_app/lib/widgets/app_map_view.dart | sha256=7d388ba185700409d5e42d69be5385b24da5f39cb5ed46cc6028bbf17320b839
+- apps/driver_app/lib/widgets/native_free_drive_navigation_map.dart | sha256=9595248f95240b33af70096227994c4033e78d4c36b1822e72b599d9513a7ed8
+- apps/driver_app/lib/views/home/driver_operation_page.dart | sha256=15ad9ff8a7f75b3f5e44c5acd765e6fc4362b1329ebe6f97adbfb9f8a31962fb
+- apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt | sha256=f58f2d770add06f047b5bf83a02c9bead82e247db4fdbd3b10580c7cf87dc014
+- apps/driver_app/android/app/src/main/assets/riderx_navigation_car.glb | sha256=dc7f36572993e119924f3143ae2f39b380435c5e20dbf179af26a8e32109b3c1
+- README_HOTFIX_ETAPA_10_40_23_LIVE_NAV.md | sha256=f46dbcd1085aa70c88b7d908c88d0193c762f5adb3e19d0f47b20d3a85fd9769
+- scripts/verify_hotfix_10_40_23.py | sha256=965da59b1565dcd4a7bdabeb7276894833ab4b2eb4c0cb0bc2b29488a89d1b31
+- scripts/run_hotfix_10_40_23_live_nav.ps1 | sha256=55f485eee7678de9a07c57f65918e6caa29d4e4028546a06135945cb9c05a53f
+
+Base esperada: RiderX Hotfix 10.40.22
+Versão Motorista: 1.0.36+52
+Supabase: sem migration, RPC ou Edge Function nova.

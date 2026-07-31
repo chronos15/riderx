@@ -1,0 +1,6 @@
+RiderX Hotfix 10.40.12 aplicado.
+- LifecycleOwner da PlatformView corrigido.
+- dispose duplicado removido.
+- mapa claro/escuro por tema.
+- rota violeta/laranja com gradiente.
+- origem em bolinha e destino em pin nos apps Motorista e Cliente.

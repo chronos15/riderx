@@ -1,0 +1,3 @@
+Rider X — Etapa 10.41 aplicada
+Security Hardening compatível + proteção do modo teste + revisão administrativa auditada.
+Migration obrigatória: supabase/migrations/039_stage10_41_security_hardening_compatibility.sql

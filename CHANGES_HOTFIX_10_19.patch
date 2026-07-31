@@ -1,0 +1,2587 @@
+diff -ruN RiderX_10_18/LEIA-ME-HOTFIX-10.19.txt RiderX_10_19/LEIA-ME-HOTFIX-10.19.txt
+--- RiderX_10_18/LEIA-ME-HOTFIX-10.19.txt	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_10_19/LEIA-ME-HOTFIX-10.19.txt	2026-07-24 16:25:43.296111756 +0000
+@@ -0,0 +1,18 @@
++RIDER X — HOTFIX 10.19
++
++1. Extraia o patch sobre o Hotfix 10.18.
++2. Execute na raiz:
++
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1
++
++Motorista:
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction driver
++
++Cliente:
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction client
++
++APKs:
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction apk
++
++Não executar db push.
++Não publicar Edge Functions.
+diff -ruN RiderX_10_18/README_HOTFIX_ETAPA_10_19_CAMERA_NAVEGACAO_FLUIDA.md RiderX_10_19/README_HOTFIX_ETAPA_10_19_CAMERA_NAVEGACAO_FLUIDA.md
+--- RiderX_10_18/README_HOTFIX_ETAPA_10_19_CAMERA_NAVEGACAO_FLUIDA.md	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_10_19/README_HOTFIX_ETAPA_10_19_CAMERA_NAVEGACAO_FLUIDA.md	2026-07-24 16:25:43.296111756 +0000
+@@ -0,0 +1,86 @@
++# Rider X — Hotfix 10.19: câmera e navegação fluida
++
++Esta entrega refina o teste real da navegação da Etapa 10.18. O foco é manter o veículo enquadrado, animar posição e rotação e impedir recálculos prematuros em esquinas e semáforos.
++
++## O que foi corrigido
++
++### Câmera de navegação
++
++- A câmera não salta mais diretamente para a próxima posição recebida.
++- Veículo e câmera usam a mesma animação temporal.
++- A câmera é atualizada durante o deslocamento interpolado, e não antes do carro chegar ao novo ponto.
++- O enquadramento usa somente 28 metros de visão à frente, evitando mostrar uma parte distante da rota e perder o veículo.
++- O alvo da câmera recebe suavização progressiva.
++- A rotação é limitada a aproximadamente 52 graus por segundo.
++- Enquanto o veículo está parado, direção e enquadramento permanecem congelados.
++- Mudanças na polyline não reposicionam a câmera no meio da navegação.
++- Google Maps e MapLibre receberam o mesmo comportamento.
++
++### Movimento do veículo
++
++- A duração da animação acompanha o intervalo real entre amostras de GPS.
++- O ícone continua andando mesmo quando uma nova posição chega antes da animação anterior terminar.
++- O movimento usa interpolação linear contínua, sem acelerar e frear em cada amostra.
++- Oscilações de até 5,5 metros são ignoradas quando a velocidade está próxima de zero.
++- O ícone não é reprojetado sobre uma polyline que muda a cada frame, removendo pequenos pulos.
++- Bearing do GPS é suavizado antes de chegar ao mapa.
++
++### Esquinas, semáforos e recálculo
++
++- A rota não avança para o próximo segmento quando o veículo está parado.
++- O algoritmo considera a direção real de deslocamento ao escolher o segmento mais próximo da rota.
++- Um segmento que exige uma conversão incompatível com o heading atual recebe penalidade, evitando antecipar a curva.
++- Um desvio somente é confirmado após:
++  - pelo menos 5 amostras confiáveis;
++  - pelo menos 5,5 segundos;
++  - pelo menos 10 metros efetivamente percorridos fora da rota;
++  - deslocamento líquido mínimo de 8 metros.
++- A solicitação de nova rota possui debounce de 900 ms e intervalo mínimo de 8 segundos.
++- Motorista parado em esquina ou semáforo não causa recálculo.
++- O Cliente aplica as mesmas regras ao acompanhamento em tempo real.
++
++## Versões
++
++- Cliente: `1.0.16+31`
++- Motorista: `1.0.4+18`
++- Backend: permanece na Etapa 10.18
++- Banco: permanece na migration `029`
++
++## Publicação
++
++Não existe migration nem Edge Function nova neste hotfix.
++
++Na raiz do projeto:
++
++```powershell
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1
++```
++
++Para executar o Motorista:
++
++```powershell
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction driver
++```
++
++Para executar o Cliente:
++
++```powershell
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction client
++```
++
++Para gerar os dois APKs:
++
++```powershell
++powershell -ExecutionPolicy Bypass -File .\scripts\run_hotfix_10_19_navigation.ps1 -FlutterAction apk
++```
++
++## Teste em rua
++
++1. Inicie uma corrida e mantenha velocidade constante em uma avenida.
++2. Confirme que o ícone se desloca continuamente, sem pequenos saltos.
++3. Observe se o veículo permanece na parte inferior/central da área útil do mapa.
++4. Faça uma curva de 90 graus e confirme que a câmera gira progressivamente.
++5. Pare antes da curva por pelo menos 10 segundos e confirme que a câmera e a rota não antecipam a conversão.
++6. Percorra a rua correta após a curva e confirme que a orientação continua na rota original.
++7. Faça um desvio real e percorra pelo menos 10 metros; somente então a rota deve ser recalculada.
++8. Acompanhe simultaneamente pelo Cliente e confirme o mesmo movimento suavizado.
+diff -ruN RiderX_10_18/apps/client_app/lib/controllers/ride_controller.dart RiderX_10_19/apps/client_app/lib/controllers/ride_controller.dart
+--- RiderX_10_18/apps/client_app/lib/controllers/ride_controller.dart	2026-07-24 15:26:22.892200836 +0000
++++ RiderX_10_19/apps/client_app/lib/controllers/ride_controller.dart	2026-07-24 16:23:28.600115126 +0000
+@@ -27,6 +27,10 @@
+   int _liveRouteGeneration = 0;
+   DateTime? _lastLiveRouteRefreshAt;
+   int _liveOffRouteSamples = 0;
++  DateTime? _liveOffRouteCandidateStartedAt;
++  LatLng? _liveOffRouteCandidateStart;
++  LatLng? _lastLiveRoutePosition;
++  double _liveOffRouteTravelMeters = 0;
+   double _liveRouteSecondsPerMeter = 0;
+   int _fareLoadGeneration = 0;
+   Timer? _searchTimer;
+@@ -65,6 +69,7 @@
+ 
+   LatLng? driverPosition;
+   double driverBearing = 0;
++  double driverSpeedMps = 0;
+   DateTime? driverLocationAt;
+   List<LatLng> liveRoutePoints = const [];
+   bool liveRouteLoading = false;
+@@ -921,18 +926,22 @@
+       if (elapsed > 0 && movedMeters / (elapsed / 1000) > 75) return;
+     }
+ 
++    driverSpeedMps = math.max(0.0, location.speedMps ?? 0).toDouble();
+     final reportedBearing = location.bearing;
+-    if (reportedBearing != null && reportedBearing.isFinite) {
++    final hasReliableHeading = reportedBearing != null &&
++        reportedBearing.isFinite &&
++        driverSpeedMps >= 1.15;
++    if (hasReliableHeading) {
+       driverBearing = LiveRouteTracker.interpolateBearing(
+         driverBearing,
+         reportedBearing,
+-        previous == null ? 1 : .48,
++        previous == null ? 1 : .32,
+       );
+-    } else if (previous != null && movedMeters > 1.5) {
++    } else if (previous != null && movedMeters >= 4.0) {
+       driverBearing = LiveRouteTracker.interpolateBearing(
+         driverBearing,
+         _bearing(previous, next),
+-        .42,
++        .26,
+       );
+     }
+ 
+@@ -951,12 +960,12 @@
+     if (!force &&
+         _lastLiveRouteRefreshAt != null &&
+         DateTime.now().difference(_lastLiveRouteRefreshAt!) <
+-            const Duration(seconds: 4)) {
++            const Duration(seconds: 8)) {
+       return;
+     }
+     _liveRouteDebounce?.cancel();
+     _liveRouteDebounce = Timer(
+-      Duration(milliseconds: force ? 80 : 420),
++      Duration(milliseconds: force ? 100 : 900),
+       () => unawaited(_refreshLiveRoute()),
+     );
+   }
+@@ -991,13 +1000,10 @@
+       liveDistanceKm = route.distanceKm;
+       liveDurationMin = route.durationMin;
+       _lastLiveRouteRefreshAt = DateTime.now();
+-      _liveOffRouteSamples = 0;
++      _resetLiveOffRouteCandidate(resetLastPosition: true);
+       final routeMeters = math.max(1.0, route.distanceKm * 1000).toDouble();
+       _liveRouteSecondsPerMeter =
+           math.max(1, route.durationMin * 60).toDouble() / routeMeters;
+-      if (points.length >= 2) {
+-        driverBearing = _bearing(points.first, points[1]);
+-      }
+       unawaited(_syncRideTrackingActivity());
+     } catch (_) {
+       if (generation != _liveRouteGeneration) return;
+@@ -1015,47 +1021,84 @@
+   void _advanceLiveRoute(DriverLocationModel location) {
+     final driver = driverPosition;
+     if (driver == null || liveRoutePoints.length < 2) return;
++
++    final previousRoutePosition = _lastLiveRoutePosition;
++    final movedSinceLast = previousRoutePosition == null
++        ? 0.0
++        : LiveRouteTracker.distanceMeters(previousRoutePosition, driver);
++    _lastLiveRoutePosition = driver;
++    final movingEnough = driverSpeedMps >= 1.15 || movedSinceLast >= 1.8;
++
+     final accuracy = location.accuracyMeters ?? 20;
+     final snapshot = LiveRouteTracker.advance(
+       position: driver,
+       route: liveRoutePoints,
+       maxForwardSearchMeters: 900,
+-      snapThresholdMeters: math.max(28.0, math.min(55.0, accuracy * 1.7)).toDouble(),
++      snapThresholdMeters:
++          math.max(24.0, math.min(48.0, accuracy * 1.55)).toDouble(),
++      movementBearing: movingEnough ? driverBearing : null,
+     );
+     if (snapshot == null) return;
+ 
+-    liveRoutePoints = snapshot.remainingPoints;
+-    liveDistanceKm = snapshot.remainingDistanceMeters / 1000;
+-    if (_liveRouteSecondsPerMeter > 0) {
+-      liveDurationMin = math.max(
+-        1,
+-        (snapshot.remainingDistanceMeters * _liveRouteSecondsPerMeter / 60)
+-            .ceil(),
+-      );
+-    }
+-    if ((location.speedMps ?? 0) < 1.2 || location.bearing == null) {
+-      driverBearing = LiveRouteTracker.interpolateBearing(
+-        driverBearing,
+-        snapshot.bearing,
+-        .32,
+-      );
++    if (movingEnough) {
++      liveRoutePoints = snapshot.remainingPoints;
++      liveDistanceKm = snapshot.remainingDistanceMeters / 1000;
++      if (_liveRouteSecondsPerMeter > 0) {
++        liveDurationMin = math.max(
++          1,
++          (snapshot.remainingDistanceMeters * _liveRouteSecondsPerMeter / 60)
++              .ceil(),
++        );
++      }
+     }
+ 
+     final offRouteLimit = math.max(
+-      32.0,
+-      math.min(65.0, accuracy * 2.1),
++      36.0,
++      math.min(68.0, accuracy * 2.25),
+     ).toDouble();
+-    if (snapshot.distanceToRouteMeters > offRouteLimit && accuracy <= 45) {
+-      _liveOffRouteSamples++;
+-    } else {
+-      _liveOffRouteSamples = 0;
++    final reliableGps = accuracy <= 38;
++    final isOutsideRoute =
++        snapshot.distanceToRouteMeters > offRouteLimit && reliableGps;
++
++    if (!isOutsideRoute) {
++      _resetLiveOffRouteCandidate();
++      return;
+     }
+-    if (_liveOffRouteSamples >= 3) {
+-      _liveOffRouteSamples = 0;
++
++    if (!movingEnough) return;
++
++    final now = DateTime.now();
++    _liveOffRouteCandidateStartedAt ??= now;
++    _liveOffRouteCandidateStart ??= driver;
++    _liveOffRouteTravelMeters += movedSinceLast;
++    _liveOffRouteSamples++;
++
++    final candidateElapsed =
++        now.difference(_liveOffRouteCandidateStartedAt!).inMilliseconds;
++    final displacement = LiveRouteTracker.distanceMeters(
++      _liveOffRouteCandidateStart!,
++      driver,
++    );
++
++    final confirmedDeviation = _liveOffRouteSamples >= 5 &&
++        candidateElapsed >= 5500 &&
++        _liveOffRouteTravelMeters >= 10 &&
++        displacement >= 8;
++
++    if (confirmedDeviation) {
++      _resetLiveOffRouteCandidate(resetLastPosition: true);
+       _scheduleLiveRouteRefresh();
+     }
+   }
+ 
++  void _resetLiveOffRouteCandidate({bool resetLastPosition = false}) {
++    _liveOffRouteSamples = 0;
++    _liveOffRouteCandidateStartedAt = null;
++    _liveOffRouteCandidateStart = null;
++    _liveOffRouteTravelMeters = 0;
++    if (resetLastPosition) _lastLiveRoutePosition = null;
++  }
++
+   MapPoint? _trackingTarget(RideModel ride) {
+     if (['accepted', 'driver_arriving', 'driver_arrived'].contains(ride.status)) {
+       if (ride.pickupLat == null || ride.pickupLng == null) return null;
+@@ -1116,13 +1159,14 @@
+     _liveRouteGeneration++;
+     driverPosition = null;
+     driverBearing = 0;
++    driverSpeedMps = 0;
+     driverLocationAt = null;
+     liveRoutePoints = const [];
+     liveRouteLoading = false;
+     liveDistanceKm = null;
+     liveDurationMin = null;
+     _lastLiveRouteRefreshAt = null;
+-    _liveOffRouteSamples = 0;
++    _resetLiveOffRouteCandidate(resetLastPosition: true);
+     _liveRouteSecondsPerMeter = 0;
+   }
+ 
+diff -ruN RiderX_10_18/apps/client_app/lib/utils/live_route_tracker.dart RiderX_10_19/apps/client_app/lib/utils/live_route_tracker.dart
+--- RiderX_10_18/apps/client_app/lib/utils/live_route_tracker.dart	2026-07-24 15:26:11.160201130 +0000
++++ RiderX_10_19/apps/client_app/lib/utils/live_route_tracker.dart	2026-07-24 16:22:54.752115973 +0000
+@@ -27,12 +27,15 @@
+     double maxForwardSearchMeters = 650,
+     double snapThresholdMeters = 45,
+     double lookAheadMeters = 28,
++    double? movementBearing,
++    double bearingPenaltyMeters = 28,
+   }) {
+     if (route.length < 2) return null;
+ 
+     var nearestSegment = 0;
+     var nearestT = 0.0;
+     var nearestDistance = double.infinity;
++    var nearestScore = double.infinity;
+     var projected = route.first;
+     var searchedMeters = 0.0;
+ 
+@@ -42,7 +45,20 @@
+ 
+       final candidate = _projectOnSegment(position, route[i], route[i + 1]);
+       final candidateDistance = distanceMeters(position, candidate.point);
+-      if (candidateDistance < nearestDistance) {
++      var candidateScore = candidateDistance;
++      if (movementBearing != null &&
++          movementBearing.isFinite &&
++          segmentLength >= 4) {
++        final segmentBearing = bearing(route[i], route[i + 1]);
++        final difference = bearingDistance(movementBearing, segmentBearing);
++        if (difference > 42) {
++          final normalizedPenalty =
++              ((difference - 42) / 138).clamp(0.0, 1.0).toDouble();
++          candidateScore += bearingPenaltyMeters * normalizedPenalty;
++        }
++      }
++      if (candidateScore < nearestScore) {
++        nearestScore = candidateScore;
+         nearestDistance = candidateDistance;
+         nearestSegment = i;
+         nearestT = candidate.t;
+diff -ruN RiderX_10_18/apps/client_app/lib/views/home/client_home_page.dart RiderX_10_19/apps/client_app/lib/views/home/client_home_page.dart
+--- RiderX_10_18/apps/client_app/lib/views/home/client_home_page.dart	2026-07-24 15:18:09.092213191 +0000
++++ RiderX_10_19/apps/client_app/lib/views/home/client_home_page.dart	2026-07-24 16:21:36.988117918 +0000
+@@ -481,6 +481,8 @@
+                     vehicleType: rideVehicleType,
+                     vehiclePosition: liveTracking ? ride.driverPosition : null,
+                     vehicleBearing: liveTracking ? ride.driverBearing : null,
++                    vehicleSpeedMps:
++                        liveTracking ? ride.driverSpeedMps : 0,
+                     showVehicleMarker: liveTracking && ride.driverPosition != null,
+                     animateVehiclePreview: false,
+                     showPickupMarker: true,
+diff -ruN RiderX_10_18/apps/client_app/lib/widgets/app_map_view.dart RiderX_10_19/apps/client_app/lib/widgets/app_map_view.dart
+--- RiderX_10_18/apps/client_app/lib/widgets/app_map_view.dart	2026-07-23 14:02:26.000000000 +0000
++++ RiderX_10_19/apps/client_app/lib/widgets/app_map_view.dart	2026-07-24 16:13:55.356129468 +0000
+@@ -20,6 +20,7 @@
+   final double bottomPadding;
+   final LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+   final bool showPickupMarker;
+@@ -44,6 +45,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+     this.showPickupMarker = true,
+@@ -72,6 +74,7 @@
+         bottomPadding: bottomPadding,
+         vehiclePosition: vehiclePosition,
+         vehicleBearing: vehicleBearing,
++        vehicleSpeedMps: vehicleSpeedMps,
+         showVehicleMarker: showVehicleMarker,
+         animateVehiclePreview: animateVehiclePreview,
+         showPickupMarker: showPickupMarker,
+@@ -97,6 +100,7 @@
+       bottomPadding: bottomPadding,
+       vehiclePosition: vehiclePosition,
+       vehicleBearing: vehicleBearing,
++      vehicleSpeedMps: vehicleSpeedMps,
+       showVehicleMarker: showVehicleMarker,
+       animateVehiclePreview: animateVehiclePreview,
+       showPickupMarker: showPickupMarker,
+diff -ruN RiderX_10_18/apps/client_app/lib/widgets/google_app_map_view.dart RiderX_10_19/apps/client_app/lib/widgets/google_app_map_view.dart
+--- RiderX_10_18/apps/client_app/lib/widgets/google_app_map_view.dart	2026-07-24 15:22:10.976207139 +0000
++++ RiderX_10_19/apps/client_app/lib/widgets/google_app_map_view.dart	2026-07-24 16:23:39.444114855 +0000
+@@ -26,6 +26,7 @@
+   final double bottomPadding;
+   final LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+   final bool showPickupMarker;
+@@ -50,6 +51,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+     this.showPickupMarker = true,
+@@ -98,6 +100,12 @@
+ 
+   LatLng? _lastCameraTarget;
+   double? _lastCameraBearing;
++  LatLng? _smoothedCameraTarget;
++  double? _smoothedCameraBearing;
++  DateTime? _lastVehicleTargetAt;
++  DateTime? _lastCameraFrameAt;
++  DateTime? _lastCameraUpdateAt;
++  bool _cameraMoveInFlight = false;
+ 
+   bool get _canUseGoogleMaps => AppEnv.googleMapsApiKey.trim().isNotEmpty;
+ 
+@@ -141,19 +149,19 @@
+ 
+     _movementAnimation = AnimationController(
+       vsync: this,
+-      duration: const Duration(milliseconds: 720),
++      duration: const Duration(milliseconds: 900),
+     )..addListener(() {
+         if (!mounted || _movementFrom == null || _movementTo == null) return;
+-        final curve = Curves.easeInOutCubic.transform(_movementAnimation.value);
++        final progress = Curves.linear.transform(_movementAnimation.value);
+         _displayVehiclePosition = LatLng(
+           _movementFrom!.latitude +
+-              (_movementTo!.latitude - _movementFrom!.latitude) * curve,
++              (_movementTo!.latitude - _movementFrom!.latitude) * progress,
+           _movementFrom!.longitude +
+-              (_movementTo!.longitude - _movementFrom!.longitude) * curve,
++              (_movementTo!.longitude - _movementFrom!.longitude) * progress,
+         );
+         _displayVehicleBearing =
+-            _interpolateBearing(_bearingFrom, _bearingTo, curve);
+-        unawaited(_refreshVehicleMarker());
++            _interpolateBearing(_bearingFrom, _bearingTo, progress);
++        _scheduleNavigationCameraFrame();
+         setState(() {});
+       });
+ 
+@@ -219,29 +227,35 @@
+         widget.vehiclePosition != null) {
+       _animateVehicleTo(widget.vehiclePosition!, widget.vehicleBearing);
+     } else if (oldWidget.vehicleBearing != widget.vehicleBearing &&
+-        widget.vehicleBearing != null) {
+-      _displayVehicleBearing = widget.vehicleBearing!;
+-      unawaited(_refreshVehicleMarker(force: true));
+-      if (widget.navigationMode && widget.followVehicle) {
+-        WidgetsBinding.instance
+-            .addPostFrameCallback((_) => _followVehicleCamera());
+-      }
++        widget.vehicleBearing != null &&
++        widget.vehicleSpeedMps >= 1.0 &&
++        _displayVehiclePosition != null) {
++      _animateVehicleTo(
++        _displayVehiclePosition!,
++        widget.vehicleBearing,
++        bearingOnly: true,
++      );
+     }
+ 
+     if (oldWidget.routePoints != widget.routePoints ||
+         oldWidget.destination != widget.destination ||
+         oldWidget.currentPosition != widget.currentPosition ||
+         oldWidget.navigationMode != widget.navigationMode ||
++        oldWidget.followVehicle != widget.followVehicle ||
+         oldWidget.bottomPadding != widget.bottomPadding) {
+       unawaited(_refreshVehicleMarker(force: true));
+       WidgetsBinding.instance.addPostFrameCallback((_) {
+         if (!mounted) return;
+-        if (widget.navigationMode && widget.followVehicle) {
+-          _followVehicleCamera(force: false);
+-        } else if (oldWidget.destination != widget.destination ||
+-            oldWidget.currentPosition != widget.currentPosition ||
+-            oldWidget.navigationMode != widget.navigationMode ||
+-            oldWidget.routePoints.isEmpty) {
++        if (widget.navigationMode &&
++            widget.followVehicle &&
++            (oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.followVehicle != widget.followVehicle)) {
++          _followVehicleCamera(force: true, animate: false);
++        } else if (!widget.navigationMode &&
++            (oldWidget.destination != widget.destination ||
++                oldWidget.currentPosition != widget.currentPosition ||
++                oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.routePoints.isEmpty)) {
+           _fitVisibleRoute();
+         }
+       });
+@@ -346,9 +360,6 @@
+               WidgetsBinding.instance.addPostFrameCallback((_) {
+                 _followVehicleCamera(force: true, animate: false);
+               });
+-              Future<void>.delayed(const Duration(milliseconds: 550), () {
+-                if (mounted) _followVehicleCamera(force: true);
+-              });
+             } else {
+               WidgetsBinding.instance
+                   .addPostFrameCallback((_) => _fitVisibleRoute());
+@@ -460,7 +471,7 @@
+       return CameraPosition(
+         target: frame?.cameraTarget ?? position,
+         zoom: widget.navigationZoom,
+-        bearing: frame?.bearing ?? widget.vehicleBearing ?? 0,
++        bearing: widget.vehicleBearing ?? frame?.bearing ?? 0,
+         tilt: 52,
+       );
+     }
+@@ -755,16 +766,48 @@
+     }
+   }
+ 
++  void _scheduleNavigationCameraFrame() {
++    if (!mounted ||
++        !widget.navigationMode ||
++        !widget.followVehicle ||
++        _displayVehiclePosition == null) {
++      return;
++    }
++
++    final now = DateTime.now();
++    if (_lastCameraFrameAt != null &&
++        now.difference(_lastCameraFrameAt!).inMilliseconds < 64) {
++      return;
++    }
++    _lastCameraFrameAt = now;
++    unawaited(_updateNavigationCameraFrame());
++  }
++
+   Future<void> _followVehicleCamera({
+     LatLng? target,
+     double? bearingOverride,
+     bool force = false,
+     bool animate = true,
++  }) {
++    return _updateNavigationCameraFrame(
++      target: target,
++      bearingOverride: bearingOverride,
++      force: force,
++      animate: animate,
++    );
++  }
++
++  Future<void> _updateNavigationCameraFrame({
++    LatLng? target,
++    double? bearingOverride,
++    bool force = false,
++    bool animate = false,
+   }) async {
+     if (!_mapReady ||
+         _mapController == null ||
+         !widget.navigationMode ||
+-        !widget.followVehicle) {
++        !widget.followVehicle ||
++        _cameraMoveInFlight) {
+       return;
+     }
+ 
+@@ -773,45 +816,104 @@
+     if (position == null) return;
+ 
+     final rawFrame = _navigationFrame(position, widget.routePoints);
+-    final frame = rawFrame != null && rawFrame.distanceMeters <= 55 ? rawFrame : null;
+-    final bearing = _normalizeBearing(
++    final frame =
++        rawFrame != null && rawFrame.distanceMeters <= 45 ? rawFrame : null;
++    final animationDistance = _movementFrom != null && _movementTo != null
++        ? _distanceMeters(_movementFrom!, _movementTo!)
++        : 0.0;
++    final moving = widget.vehicleSpeedMps >= .9 ||
++        (_movementAnimation.isAnimating && animationDistance >= 2.0);
++
++    final desiredBearing = _normalizeBearing(
+       bearingOverride ??
+-          frame?.bearing ??
+-          widget.vehicleBearing ??
+-          _displayVehicleBearing,
++          (moving
++              ? _displayVehicleBearing
++              : (_smoothedCameraBearing ??
++                  _lastCameraBearing ??
++                  _cameraBearing)),
+     );
+-    final cameraTarget = frame?.cameraTarget ?? position;
++
++    final desiredTarget = !moving && !force
++        ? (_smoothedCameraTarget ?? position)
++        : (frame?.cameraTarget ?? position);
++
++    final now = DateTime.now();
++    final elapsedSeconds = _lastCameraUpdateAt == null
++        ? .08
++        : math.max(
++            .016,
++            now.difference(_lastCameraUpdateAt!).inMilliseconds / 1000,
++          ).toDouble();
++
++    if (force || _smoothedCameraTarget == null) {
++      _smoothedCameraTarget = desiredTarget;
++    } else {
++      final targetDistance =
++          _distanceMeters(_smoothedCameraTarget!, desiredTarget);
++      final amount = targetDistance > 45
++          ? .52
++          : targetDistance > 15
++              ? .34
++              : .24;
++      _smoothedCameraTarget = _interpolateLatLng(
++        _smoothedCameraTarget!,
++        desiredTarget,
++        amount,
++      );
++    }
++
++    if (force || _smoothedCameraBearing == null) {
++      _smoothedCameraBearing = desiredBearing;
++    } else if (moving) {
++      _smoothedCameraBearing = _limitBearingStep(
++        _smoothedCameraBearing!,
++        desiredBearing,
++        maxDegrees: 52 * elapsedSeconds,
++      );
++    }
++
++    final cameraTarget = _smoothedCameraTarget!;
++    final cameraBearing =
++        _normalizeBearing(_smoothedCameraBearing ?? desiredBearing);
+ 
+     if (!force &&
+         _lastCameraTarget != null &&
+-        _distanceMeters(_lastCameraTarget!, cameraTarget) < 2.5 &&
+-        _bearingDistance(_lastCameraBearing ?? bearing, bearing) < 1.5) {
++        _distanceMeters(_lastCameraTarget!, cameraTarget) < .35 &&
++        _bearingDistance(
++              _lastCameraBearing ?? cameraBearing,
++              cameraBearing,
++            ) <
++            .25) {
+       return;
+     }
+ 
+     _lastCameraTarget = cameraTarget;
+-    _lastCameraBearing = bearing;
++    _lastCameraBearing = cameraBearing;
++    _lastCameraUpdateAt = now;
++    _cameraMoveInFlight = true;
+ 
+-    final camera = CameraUpdate.newCameraPosition(
++    final update = CameraUpdate.newCameraPosition(
+       CameraPosition(
+         target: cameraTarget,
+         zoom: widget.navigationZoom,
+-        bearing: bearing,
++        bearing: cameraBearing,
+         tilt: 52,
+       ),
+     );
+ 
+     try {
+-      if (animate) {
++      if (animate && force) {
+         await _mapController?.animateCamera(
+-          camera,
+-          duration: const Duration(milliseconds: 520),
++          update,
++          duration: const Duration(milliseconds: 760),
+         );
+       } else {
+-        await _mapController?.moveCamera(camera);
++        await _mapController?.moveCamera(update);
+       }
+     } catch (_) {
+-      // A platform view pode ainda estar finalizando a criação no Flutter Web.
++      // A platform view pode ainda estar finalizando um frame anterior.
++    } finally {
++      _cameraMoveInFlight = false;
+     }
+   }
+ 
+@@ -820,44 +922,74 @@
+     _cameraBearing = position.bearing;
+   }
+ 
+-  void _animateVehicleTo(LatLng target, double? targetBearing) {
++  void _animateVehicleTo(
++    LatLng target,
++    double? targetBearing, {
++    bool bearingOnly = false,
++  }) {
+     final current = _displayVehiclePosition ?? target;
+-    final rawFrame = _navigationFrame(target, widget.routePoints);
+-    final frame = rawFrame != null && rawFrame.distanceMeters <= 55
+-        ? rawFrame
+-        : null;
+-    final resolvedBearing = frame?.bearing ??
+-        targetBearing ??
+-        (_distanceMeters(current, target) > 1
+-            ? _bearing(current, target)
+-            : _displayVehicleBearing);
++    final distance = _distanceMeters(current, target);
++    final speed = widget.vehicleSpeedMps.isFinite
++        ? math.max(0.0, widget.vehicleSpeedMps)
++        : 0.0;
++
++    // Quando o veículo está parado, pequenas oscilações do GPS não devem
++    // deslocar o ícone nem antecipar uma conversão na esquina.
++    if (!bearingOnly && speed < .75 && distance < 5.5) {
++      return;
++    }
++
++    final resolvedBearing = speed >= .9
++        ? _normalizeBearing(
++            targetBearing ??
++                (distance > 1.2
++                    ? _bearing(current, target)
++                    : _displayVehicleBearing),
++          )
++        : _displayVehicleBearing;
++
++    if (!bearingOnly && distance > 120) {
++      _movementAnimation.stop();
++      _displayVehiclePosition = target;
++      _displayVehicleBearing = resolvedBearing;
++      _movementFrom = target;
++      _movementTo = target;
++      _bearingFrom = resolvedBearing;
++      _bearingTo = resolvedBearing;
++      _lastVehicleTargetAt = DateTime.now();
++      if (mounted) setState(() {});
++      unawaited(
++        _followVehicleCamera(
++          target: target,
++          bearingOverride: resolvedBearing,
++          force: true,
++          animate: false,
++        ),
++      );
++      return;
++    }
++
++    final now = DateTime.now();
++    final sampleInterval = _lastVehicleTargetAt == null
++        ? 820
++        : now.difference(_lastVehicleTargetAt!).inMilliseconds;
++    _lastVehicleTargetAt = now;
++    final durationMs =
++        (sampleInterval + 140).clamp(760, 1280).toInt();
+ 
+     _movementFrom = current;
+-    _movementTo = target;
++    _movementTo = bearingOnly ? current : target;
+     _bearingFrom = _displayVehicleBearing;
+     _bearingTo = resolvedBearing;
++    _movementAnimation.duration = Duration(milliseconds: durationMs);
+     _movementAnimation
+       ..stop()
+       ..value = 0
+       ..forward();
+-
+-    if (widget.navigationMode && widget.followVehicle) {
+-      WidgetsBinding.instance.addPostFrameCallback(
+-        (_) => _followVehicleCamera(
+-          target: target,
+-          bearingOverride: resolvedBearing,
+-        ),
+-      );
+-    }
+   }
+ 
+   double _effectiveVehicleBearing() {
+-    final position = _displayVehiclePosition ?? widget.vehiclePosition;
+-    if (position != null) {
+-      final frame = _navigationFrame(position, widget.routePoints);
+-      if (frame != null && frame.distanceMeters <= 55) return frame.bearing;
+-    }
+-    return widget.vehicleBearing ?? _displayVehicleBearing;
++    return _normalizeBearing(_displayVehicleBearing);
+   }
+ 
+   int get _vehicleMarkerHeight {
+@@ -873,10 +1005,15 @@
+   LatLng? _vehicleMarkerPosition() {
+     final raw = _displayVehiclePosition ?? widget.vehiclePosition;
+     if (raw == null) return null;
++
++    // No modo de navegação, o ícone acompanha a posição interpolada do GPS.
++    // Reprojetá-lo a cada frame sobre uma polyline que também está sendo
++    // cortada causava pequenos saltos visuais.
++    if (widget.navigationMode) return raw;
+     if (widget.routePoints.length < 2) return raw;
+ 
+     final frame = _navigationFrame(raw, widget.routePoints);
+-    if (frame == null || frame.distanceMeters > 45) return raw;
++    if (frame == null || frame.distanceMeters > 35) return raw;
+     return frame.projected;
+   }
+ 
+@@ -1078,13 +1215,13 @@
+       points,
+       nearestSegment,
+       nearestT,
+-      38,
++      20,
+     );
+     final cameraTarget = _pointAhead(
+       points,
+       nearestSegment,
+       nearestT,
+-      72,
++      28,
+     );
+     final bearing = _distanceMeters(projected, headingTarget) > .5
+         ? _bearing(projected, headingTarget)
+@@ -1189,6 +1326,30 @@
+     return _normalizeBearing(math.atan2(y, x) * 180 / math.pi);
+   }
+ 
++  static LatLng _interpolateLatLng(
++    LatLng from,
++    LatLng to,
++    double amount,
++  ) {
++    final t = amount.clamp(0.0, 1.0).toDouble();
++    return LatLng(
++      from.latitude + (to.latitude - from.latitude) * t,
++      from.longitude + (to.longitude - from.longitude) * t,
++    );
++  }
++
++  static double _limitBearingStep(
++    double from,
++    double to, {
++    required double maxDegrees,
++  }) {
++    final normalizedFrom = _normalizeBearing(from);
++    final delta = ((_normalizeBearing(to) - normalizedFrom + 540) % 360) - 180;
++    final limited =
++        delta.clamp(-maxDegrees, maxDegrees).toDouble();
++    return _normalizeBearing(normalizedFrom + limited);
++  }
++
+   static double _normalizeBearing(double value) => (value % 360 + 360) % 360;
+ 
+   static double _bearingDistance(double a, double b) {
+diff -ruN RiderX_10_18/apps/client_app/lib/widgets/maplibre_app_map_view.dart RiderX_10_19/apps/client_app/lib/widgets/maplibre_app_map_view.dart
+--- RiderX_10_18/apps/client_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 15:25:18.068202458 +0000
++++ RiderX_10_19/apps/client_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 16:23:39.444114855 +0000
+@@ -26,6 +26,7 @@
+   final double bottomPadding;
+   final gmaps.LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+   final bool showPickupMarker;
+@@ -50,6 +51,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+     this.showPickupMarker = true,
+@@ -101,6 +103,12 @@
+   bool _imagesLoaded = false;
+   gmaps.LatLng? _lastCameraTarget;
+   double? _lastCameraBearing;
++  gmaps.LatLng? _smoothedCameraTarget;
++  double? _smoothedCameraBearing;
++  DateTime? _lastVehicleTargetAt;
++  DateTime? _lastCameraFrameAt;
++  DateTime? _lastCameraUpdateAt;
++  bool _cameraMoveInFlight = false;
+ 
+   String get _vehicleImageName =>
+       widget.vehicleType.toLowerCase() == 'moto' ? 'vehicle-moto' : 'vehicle-car';
+@@ -108,11 +116,8 @@
+   @override
+   void initState() {
+     super.initState();
+-    _displayVehiclePosition = _snapMainVehicle(widget.vehiclePosition);
+-    _displayVehicleBearing = _routeBearingFor(
+-      _displayVehiclePosition,
+-      fallback: widget.vehicleBearing ?? 0,
+-    );
++    _displayVehiclePosition = widget.vehiclePosition;
++    _displayVehicleBearing = widget.vehicleBearing ?? 0;
+ 
+     for (final vehicle in widget.nearbyVehicles) {
+       _fleetDisplayPositions[vehicle.id] = vehicle.position;
+@@ -129,7 +134,7 @@
+ 
+     _movementAnimation = AnimationController(
+       vsync: this,
+-      duration: const Duration(milliseconds: 720),
++      duration: const Duration(milliseconds: 900),
+     )..addListener(_onMovementTick);
+ 
+     _fleetAnimation = AnimationController(
+@@ -151,15 +156,21 @@
+       }
+     }
+ 
+-    if (oldWidget.vehiclePosition != widget.vehiclePosition ||
+-        oldWidget.vehicleBearing != widget.vehicleBearing) {
+-      final target = _snapMainVehicle(widget.vehiclePosition);
+-      if (target != null) {
+-        _animateVehicleTo(
+-          target,
+-          _routeBearingFor(target, fallback: widget.vehicleBearing ?? 0),
+-        );
+-      }
++    if (oldWidget.vehiclePosition != widget.vehiclePosition &&
++        widget.vehiclePosition != null) {
++      _animateVehicleTo(
++        widget.vehiclePosition!,
++        widget.vehicleBearing,
++      );
++    } else if (oldWidget.vehicleBearing != widget.vehicleBearing &&
++        widget.vehicleBearing != null &&
++        widget.vehicleSpeedMps >= 1.0 &&
++        _displayVehiclePosition != null) {
++      _animateVehicleTo(
++        _displayVehiclePosition!,
++        widget.vehicleBearing,
++        bearingOnly: true,
++      );
+     }
+ 
+     if (oldWidget.vehicleType != widget.vehicleType) {
+@@ -186,12 +197,16 @@
+       _scheduleAnnotationSync();
+       WidgetsBinding.instance.addPostFrameCallback((_) {
+         if (!mounted) return;
+-        if (widget.navigationMode && widget.followVehicle) {
+-          _followVehicleCamera(force: false);
+-        } else if (oldWidget.currentPosition != widget.currentPosition ||
+-            oldWidget.destination != widget.destination ||
+-            oldWidget.navigationMode != widget.navigationMode ||
+-            oldWidget.routePoints.isEmpty) {
++        if (widget.navigationMode &&
++            widget.followVehicle &&
++            (oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.followVehicle != widget.followVehicle)) {
++          _followVehicleCamera(force: true, animate: false);
++        } else if (!widget.navigationMode &&
++            (oldWidget.currentPosition != widget.currentPosition ||
++                oldWidget.destination != widget.destination ||
++                oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.routePoints.isEmpty)) {
+           _fitVisibleRoute();
+         }
+       });
+@@ -220,16 +235,17 @@
+ 
+   void _onMovementTick() {
+     if (_movementFrom == null || _movementTo == null) return;
+-    final t = Curves.easeOutCubic.transform(_movementAnimation.value);
+-    final interpolated = gmaps.LatLng(
++    final progress = Curves.linear.transform(_movementAnimation.value);
++    _displayVehiclePosition = gmaps.LatLng(
+       _movementFrom!.latitude +
+-          (_movementTo!.latitude - _movementFrom!.latitude) * t,
++          (_movementTo!.latitude - _movementFrom!.latitude) * progress,
+       _movementFrom!.longitude +
+-          (_movementTo!.longitude - _movementFrom!.longitude) * t,
++          (_movementTo!.longitude - _movementFrom!.longitude) * progress,
+     );
+-    _displayVehiclePosition = _snapMainVehicle(interpolated);
+-    _displayVehicleBearing = _interpolateBearing(_bearingFrom, _bearingTo, t);
++    _displayVehicleBearing =
++        _interpolateBearing(_bearingFrom, _bearingTo, progress);
+     unawaited(_updateVehicleSymbol());
++    _scheduleNavigationCameraFrame();
+   }
+ 
+   void _onFleetTick() {
+@@ -250,12 +266,57 @@
+     unawaited(_updateFleetSymbols());
+   }
+ 
+-  void _animateVehicleTo(gmaps.LatLng target, double bearing) {
++  void _animateVehicleTo(
++    gmaps.LatLng target,
++    double? targetBearing, {
++    bool bearingOnly = false,
++  }) {
+     final from = _displayVehiclePosition ?? target;
++    final distance = _haversineMeters(from, target);
++    final speed = widget.vehicleSpeedMps.isFinite
++        ? math.max(0.0, widget.vehicleSpeedMps)
++        : 0.0;
++
++    if (!bearingOnly && speed < .75 && distance < 5.5) {
++      return;
++    }
++
++    final bearing = speed >= .9
++        ? _normalizeBearing(
++            targetBearing ??
++                (distance > 1.2
++                    ? _bearing(from, target)
++                    : _displayVehicleBearing),
++          )
++        : _displayVehicleBearing;
++
++    if (!bearingOnly && distance > 120) {
++      _movementAnimation.stop();
++      _displayVehiclePosition = target;
++      _displayVehicleBearing = bearing;
++      _movementFrom = target;
++      _movementTo = target;
++      _bearingFrom = bearing;
++      _bearingTo = bearing;
++      _lastVehicleTargetAt = DateTime.now();
++      unawaited(_updateVehicleSymbol());
++      unawaited(_followVehicleCamera(force: true, animate: false));
++      return;
++    }
++
++    final now = DateTime.now();
++    final sampleInterval = _lastVehicleTargetAt == null
++        ? 820
++        : now.difference(_lastVehicleTargetAt!).inMilliseconds;
++    _lastVehicleTargetAt = now;
++    final durationMs =
++        (sampleInterval + 140).clamp(760, 1280).toInt();
++
+     _movementFrom = from;
+-    _movementTo = target;
++    _movementTo = bearingOnly ? from : target;
+     _bearingFrom = _displayVehicleBearing;
+     _bearingTo = bearing;
++    _movementAnimation.duration = Duration(milliseconds: durationMs);
+     _movementAnimation
+       ..stop()
+       ..value = 0
+@@ -576,18 +637,15 @@
+   }
+ 
+   ml.SymbolOptions _vehicleOptions() {
+-    final snapped = _snapMainVehicle(_displayVehiclePosition) ??
+-        _displayVehiclePosition ??
++    final position = _displayVehiclePosition ??
+         widget.currentPosition ??
+         const gmaps.LatLng(0, 0);
+-    final bearing = _routeBearingFor(
+-      snapped,
+-      fallback: _displayVehicleBearing,
+-    );
+     final offset = AppEnv.mapLibreVehicleRotationOffset;
+-    final screenBearing = _normalizeBearing(bearing - _cameraBearing + offset);
++    final screenBearing = _normalizeBearing(
++      _displayVehicleBearing - _cameraBearing + offset,
++    );
+     return ml.SymbolOptions(
+-      geometry: _toMl(snapped),
++      geometry: _toMl(position),
+       iconImage: _vehicleImageName,
+       iconSize: _vehicleIconSize,
+       iconAnchor: 'center',
+@@ -718,9 +776,8 @@
+         (widget.routePoints.isNotEmpty ? widget.routePoints.first : null) ??
+         widget.destination ??
+         const gmaps.LatLng(-16.44155, -51.117812);
+-    final bearing = widget.navigationMode
+-        ? _routeBearingFor(target, fallback: widget.vehicleBearing ?? 0)
+-        : 0.0;
++    final bearing =
++        widget.navigationMode ? (widget.vehicleBearing ?? 0) : 0.0;
+     return ml.CameraPosition(
+       target: _toMl(target),
+       zoom: widget.navigationMode ? widget.navigationZoom : 15.5,
+@@ -788,44 +845,150 @@
+     }
+   }
+ 
++  void _scheduleNavigationCameraFrame() {
++    if (!mounted ||
++        !widget.navigationMode ||
++        !widget.followVehicle ||
++        _displayVehiclePosition == null) {
++      return;
++    }
++
++    final now = DateTime.now();
++    if (_lastCameraFrameAt != null &&
++        now.difference(_lastCameraFrameAt!).inMilliseconds < 64) {
++      return;
++    }
++    _lastCameraFrameAt = now;
++    unawaited(_updateNavigationCameraFrame());
++  }
++
+   Future<void> _followVehicleCamera({
+     bool force = false,
+     bool animate = true,
++  }) {
++    return _updateNavigationCameraFrame(
++      force: force,
++      animate: animate,
++    );
++  }
++
++  Future<void> _updateNavigationCameraFrame({
++    bool force = false,
++    bool animate = false,
+   }) async {
+     final controller = _controller;
+-    final rawPosition = _displayVehiclePosition;
+-    if (!_styleLoaded || controller == null || rawPosition == null) return;
++    final position = _displayVehiclePosition;
++    if (!_styleLoaded ||
++        controller == null ||
++        position == null ||
++        !widget.navigationMode ||
++        !widget.followVehicle ||
++        _cameraMoveInFlight) {
++      return;
++    }
++
+     final projection = widget.routePoints.length >= 2
+-        ? _projectOnRoute(rawPosition, widget.routePoints)
++        ? _projectOnRoute(position, widget.routePoints)
+         : null;
+-    final onRoute = projection != null && projection.distanceMeters <= 55;
+-    final position = onRoute ? projection.position : rawPosition;
+-    final bearing = onRoute ? projection.bearing : _displayVehicleBearing;
+-    final ahead = onRoute ? (_pointAheadOnRoute(position, 85) ?? position) : position;
++    final onRoute = projection != null && projection.distanceMeters <= 45;
++    final animationDistance = _movementFrom != null && _movementTo != null
++        ? _haversineMeters(_movementFrom!, _movementTo!)
++        : 0.0;
++    final moving = widget.vehicleSpeedMps >= .9 ||
++        (_movementAnimation.isAnimating && animationDistance >= 2.0);
++
++    final desiredBearing = _normalizeBearing(
++      moving
++          ? _displayVehicleBearing
++          : (_smoothedCameraBearing ??
++              _lastCameraBearing ??
++              _cameraBearing),
++    );
++    final routePosition = onRoute ? projection.position : position;
++    final routeAhead = onRoute
++        ? (_pointAheadOnRoute(routePosition, 28) ?? routePosition)
++        : position;
++    final desiredTarget = !moving && !force
++        ? (_smoothedCameraTarget ?? position)
++        : routeAhead;
++
++    final now = DateTime.now();
++    final elapsedSeconds = _lastCameraUpdateAt == null
++        ? .08
++        : math.max(
++            .016,
++            now.difference(_lastCameraUpdateAt!).inMilliseconds / 1000,
++          ).toDouble();
++
++    if (force || _smoothedCameraTarget == null) {
++      _smoothedCameraTarget = desiredTarget;
++    } else {
++      final distance =
++          _haversineMeters(_smoothedCameraTarget!, desiredTarget);
++      final amount = distance > 45
++          ? .52
++          : distance > 15
++              ? .34
++              : .24;
++      _smoothedCameraTarget = _interpolateLatLng(
++        _smoothedCameraTarget!,
++        desiredTarget,
++        amount,
++      );
++    }
++
++    if (force || _smoothedCameraBearing == null) {
++      _smoothedCameraBearing = desiredBearing;
++    } else if (moving) {
++      _smoothedCameraBearing = _limitBearingStep(
++        _smoothedCameraBearing!,
++        desiredBearing,
++        maxDegrees: 52 * elapsedSeconds,
++      );
++    }
++
++    final cameraTarget = _smoothedCameraTarget!;
++    final cameraBearing =
++        _normalizeBearing(_smoothedCameraBearing ?? desiredBearing);
+ 
+     if (!force &&
+         _lastCameraTarget != null &&
+-        _haversineMeters(_lastCameraTarget!, ahead) < 2.5 &&
+-        _bearingDistance(_lastCameraBearing ?? bearing, bearing) < 2) {
++        _haversineMeters(_lastCameraTarget!, cameraTarget) < .35 &&
++        _bearingDistance(
++              _lastCameraBearing ?? cameraBearing,
++              cameraBearing,
++            ) <
++            .25) {
+       return;
+     }
+-    _lastCameraTarget = ahead;
+-    _lastCameraBearing = bearing;
+-    final camera = ml.CameraPosition(
+-      target: _toMl(ahead),
+-      zoom: widget.navigationZoom,
+-      bearing: bearing,
+-      tilt: 52,
++
++    _lastCameraTarget = cameraTarget;
++    _lastCameraBearing = cameraBearing;
++    _lastCameraUpdateAt = now;
++    _cameraMoveInFlight = true;
++
++    final update = ml.CameraUpdate.newCameraPosition(
++      ml.CameraPosition(
++        target: _toMl(cameraTarget),
++        zoom: widget.navigationZoom,
++        bearing: cameraBearing,
++        tilt: 52,
++      ),
+     );
+-    final update = ml.CameraUpdate.newCameraPosition(camera);
++
+     try {
+-      if (animate) {
+-        await controller.animateCamera(update, duration: const Duration(milliseconds: 650));
++      if (animate && force) {
++        await controller.animateCamera(
++          update,
++          duration: const Duration(milliseconds: 760),
++        );
+       } else {
+         await controller.moveCamera(update);
+       }
+     } catch (_) {
+-      if (force) await controller.moveCamera(update);
++      // O mapa pode ignorar um frame enquanto finaliza a atualização anterior.
++    } finally {
++      _cameraMoveInFlight = false;
+     }
+   }
+ 
+@@ -1000,6 +1163,30 @@
+     return 2 * radius * math.asin(math.sqrt(h));
+   }
+ 
++  static gmaps.LatLng _interpolateLatLng(
++    gmaps.LatLng from,
++    gmaps.LatLng to,
++    double amount,
++  ) {
++    final t = amount.clamp(0.0, 1.0).toDouble();
++    return gmaps.LatLng(
++      from.latitude + (to.latitude - from.latitude) * t,
++      from.longitude + (to.longitude - from.longitude) * t,
++    );
++  }
++
++  static double _limitBearingStep(
++    double from,
++    double to, {
++    required double maxDegrees,
++  }) {
++    final normalizedFrom = _normalizeBearing(from);
++    final delta = ((_normalizeBearing(to) - normalizedFrom + 540) % 360) - 180;
++    final limited =
++        delta.clamp(-maxDegrees, maxDegrees).toDouble();
++    return _normalizeBearing(normalizedFrom + limited);
++  }
++
+   static double _normalizeBearing(double value) => (value % 360 + 360) % 360;
+ 
+   static double _bearingDistance(double a, double b) =>
+diff -ruN RiderX_10_18/apps/client_app/pubspec.yaml RiderX_10_19/apps/client_app/pubspec.yaml
+--- RiderX_10_18/apps/client_app/pubspec.yaml	2026-07-24 15:14:10.912219150 +0000
++++ RiderX_10_19/apps/client_app/pubspec.yaml	2026-07-24 16:24:58.796112869 +0000
+@@ -1,7 +1,7 @@
+ name: uber_client_app
+ description: App Cliente Rider X - Hotfix 10.17 com pagamentos estáveis e Stripe PaymentSheet
+ publish_to: 'none'
+-version: 1.0.15+30
++version: 1.0.16+31
+ 
+ environment:
+   sdk: '>=3.4.0 <4.0.0'
+diff -ruN RiderX_10_18/apps/driver_app/lib/controllers/driver_controller.dart RiderX_10_19/apps/driver_app/lib/controllers/driver_controller.dart
+--- RiderX_10_18/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-24 15:24:43.852203314 +0000
++++ RiderX_10_19/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-24 16:23:14.832115470 +0000
+@@ -33,6 +33,10 @@
+   int _activeRouteGeneration = 0;
+   DateTime? _lastRouteRefreshAt;
+   int _offRouteSamples = 0;
++  DateTime? _offRouteCandidateStartedAt;
++  LatLng? _offRouteCandidateStart;
++  LatLng? _lastRouteSamplePosition;
++  double _offRouteTravelMeters = 0;
+   double _routeSecondsPerMeter = 0;
+   String? _visibleOfferId;
+ 
+@@ -407,14 +411,18 @@
+     }
+ 
+     final previous = _lastAcceptedPosition;
++    var movementDistance = 0.0;
++    var elapsedMilliseconds = 0;
+     if (previous != null) {
+-      final elapsed = recordedAt.difference(previous.timestamp.toLocal()).inMilliseconds;
+-      final distance = LiveRouteTracker.distanceMeters(
++      elapsedMilliseconds =
++          recordedAt.difference(previous.timestamp.toLocal()).inMilliseconds;
++      movementDistance = LiveRouteTracker.distanceMeters(
+         LatLng(previous.latitude, previous.longitude),
+         LatLng(position.latitude, position.longitude),
+       );
+-      if (elapsed > 0) {
+-        final impliedSpeed = distance / (elapsed / 1000);
++      if (elapsedMilliseconds > 0) {
++        final impliedSpeed =
++            movementDistance / (elapsedMilliseconds / 1000);
+         if (impliedSpeed > 70 && accuracy > 15) return;
+       }
+     }
+@@ -423,21 +431,24 @@
+       position,
+       previousAddress: currentPosition?.address,
+     );
+-    final rawBearing = position.heading.isFinite &&
+-            position.heading >= 0 &&
+-            position.speed >= 1.2
++    final hasReliableHeading = position.heading.isFinite &&
++        position.heading >= 0 &&
++        position.speed >= 1.4;
++    final hasReliableMovement =
++        previous != null && movementDistance >= 4.0 && elapsedMilliseconds > 0;
++    final rawBearing = hasReliableHeading
+         ? position.heading
+-        : previous == null
+-            ? vehicleBearing
+-            : LiveRouteTracker.bearing(
++        : hasReliableMovement
++            ? LiveRouteTracker.bearing(
+                 LatLng(previous.latitude, previous.longitude),
+                 LatLng(position.latitude, position.longitude),
+-              );
++              )
++            : vehicleBearing;
+ 
+     vehicleBearing = LiveRouteTracker.interpolateBearing(
+       vehicleBearing,
+       rawBearing,
+-      previous == null ? 1 : .42,
++      previous == null ? 1 : (hasReliableHeading ? .30 : .24),
+     );
+     currentPosition = point;
+     currentAccuracyMeters = accuracy;
+@@ -732,7 +743,7 @@
+       activeRouteDistanceKm = null;
+       activeRouteDurationMin = null;
+       _lastRouteRefreshAt = null;
+-      _offRouteSamples = 0;
++      _resetOffRouteCandidate(resetLastPosition: true);
+       _routeSecondsPerMeter = 0;
+       return true;
+     } catch (e) {
+@@ -884,7 +895,7 @@
+     activeRouteDistanceKm = null;
+     activeRouteDurationMin = null;
+     _lastRouteRefreshAt = null;
+-    _offRouteSamples = 0;
++    _resetOffRouteCandidate(resetLastPosition: true);
+     _routeSecondsPerMeter = 0;
+     _activeRouteDebounce?.cancel();
+     if (online) _startLocationLoop();
+@@ -991,12 +1002,12 @@
+     if (!force &&
+         _lastRouteRefreshAt != null &&
+         DateTime.now().difference(_lastRouteRefreshAt!) <
+-            const Duration(seconds: 4)) {
++            const Duration(seconds: 8)) {
+       return;
+     }
+     _activeRouteDebounce?.cancel();
+     _activeRouteDebounce = Timer(
+-      Duration(milliseconds: force ? 50 : 380),
++      Duration(milliseconds: force ? 80 : 900),
+       () => unawaited(_refreshActiveRoute()),
+     );
+   }
+@@ -1031,17 +1042,10 @@
+       activeRouteDistanceKm = route.distanceKm;
+       activeRouteDurationMin = route.durationMin;
+       _lastRouteRefreshAt = DateTime.now();
+-      _offRouteSamples = 0;
++      _resetOffRouteCandidate(resetLastPosition: true);
+       final routeMeters = math.max(1.0, route.distanceKm * 1000).toDouble();
+       _routeSecondsPerMeter =
+           math.max(1, route.durationMin * 60).toDouble() / routeMeters;
+-      if (activeRoutePoints.length >= 2) {
+-        vehicleBearing = _routeBearingNearPosition(
+-              current.toLatLng(),
+-              activeRoutePoints,
+-            ) ??
+-            vehicleBearing;
+-      }
+     } catch (_) {
+       if (generation != _activeRouteGeneration) return;
+       if (activeRoutePoints.length < 2) {
+@@ -1071,45 +1075,88 @@
+       return;
+     }
+ 
++    final current = LatLng(position.latitude, position.longitude);
++    final previousRoutePosition = _lastRouteSamplePosition;
++    final movedSinceLast = previousRoutePosition == null
++        ? 0.0
++        : LiveRouteTracker.distanceMeters(previousRoutePosition, current);
++    _lastRouteSamplePosition = current;
++    final movingEnough = position.speed >= 1.15 || movedSinceLast >= 1.8;
++
+     final snapshot = LiveRouteTracker.advance(
+-      position: LatLng(position.latitude, position.longitude),
++      position: current,
+       route: activeRoutePoints,
+       maxForwardSearchMeters: 900,
+-      snapThresholdMeters: math.max(28.0, math.min(55.0, position.accuracy * 1.7)).toDouble(),
++      snapThresholdMeters:
++          math.max(24.0, math.min(48.0, position.accuracy * 1.55)).toDouble(),
++      movementBearing: movingEnough ? vehicleBearing : null,
+     );
+     if (snapshot == null) return;
+ 
+-    activeRoutePoints = snapshot.remainingPoints;
+-    activeRouteDistanceKm = snapshot.remainingDistanceMeters / 1000;
+-    if (_routeSecondsPerMeter > 0) {
+-      activeRouteDurationMin = math.max(
+-        1,
+-        (snapshot.remainingDistanceMeters * _routeSecondsPerMeter / 60).ceil(),
+-      );
+-    }
+-    if (position.speed < 1.2 || position.heading < 0) {
+-      vehicleBearing = LiveRouteTracker.interpolateBearing(
+-        vehicleBearing,
+-        snapshot.bearing,
+-        .32,
+-      );
++    // O progresso da polyline só avança com deslocamento real. Isso evita
++    // cortar a esquina seguinte por oscilação do GPS enquanto o carro está
++    // parado em um semáforo.
++    if (movingEnough) {
++      activeRoutePoints = snapshot.remainingPoints;
++      activeRouteDistanceKm = snapshot.remainingDistanceMeters / 1000;
++      if (_routeSecondsPerMeter > 0) {
++        activeRouteDurationMin = math.max(
++          1,
++          (snapshot.remainingDistanceMeters * _routeSecondsPerMeter / 60)
++              .ceil(),
++        );
++      }
+     }
+ 
+     final offRouteLimit = math.max(
+-      32.0,
+-      math.min(65.0, position.accuracy * 2.1),
++      36.0,
++      math.min(68.0, position.accuracy * 2.25),
+     ).toDouble();
+-    if (snapshot.distanceToRouteMeters > offRouteLimit && position.accuracy <= 45) {
+-      _offRouteSamples++;
+-    } else {
+-      _offRouteSamples = 0;
++    final reliableGps = position.accuracy.isFinite && position.accuracy <= 38;
++    final isOutsideRoute =
++        snapshot.distanceToRouteMeters > offRouteLimit && reliableGps;
++
++    if (!isOutsideRoute) {
++      _resetOffRouteCandidate();
++      return;
+     }
+-    if (_offRouteSamples >= 3) {
+-      _offRouteSamples = 0;
++
++    // Não troca a rota enquanto o carro está parado em semáforo/esquina.
++    // O desvio só é confirmado depois de movimento real e sustentado.
++    if (!movingEnough) return;
++
++    final now = DateTime.now();
++    _offRouteCandidateStartedAt ??= now;
++    _offRouteCandidateStart ??= current;
++    _offRouteTravelMeters += movedSinceLast;
++    _offRouteSamples++;
++
++    final candidateElapsed =
++        now.difference(_offRouteCandidateStartedAt!).inMilliseconds;
++    final displacement = LiveRouteTracker.distanceMeters(
++      _offRouteCandidateStart!,
++      current,
++    );
++
++    final confirmedDeviation = _offRouteSamples >= 5 &&
++        candidateElapsed >= 5500 &&
++        _offRouteTravelMeters >= 10 &&
++        displacement >= 8;
++
++    if (confirmedDeviation) {
++      _resetOffRouteCandidate(resetLastPosition: true);
+       _scheduleActiveRouteRefresh();
+     }
+   }
+ 
++  void _resetOffRouteCandidate({bool resetLastPosition = false}) {
++    _offRouteSamples = 0;
++    _offRouteCandidateStartedAt = null;
++    _offRouteCandidateStart = null;
++    _offRouteTravelMeters = 0;
++    if (resetLastPosition) _lastRouteSamplePosition = null;
++  }
++
+   MapPoint? _activeRouteTarget(RideModel ride) {
+     if (['accepted', 'driver_arriving', 'driver_arrived'].contains(ride.status)) {
+       if (ride.pickupLat == null || ride.pickupLng == null) return null;
+diff -ruN RiderX_10_18/apps/driver_app/lib/utils/live_route_tracker.dart RiderX_10_19/apps/driver_app/lib/utils/live_route_tracker.dart
+--- RiderX_10_18/apps/driver_app/lib/utils/live_route_tracker.dart	2026-07-24 15:26:11.160201130 +0000
++++ RiderX_10_19/apps/driver_app/lib/utils/live_route_tracker.dart	2026-07-24 16:22:54.748115973 +0000
+@@ -27,12 +27,15 @@
+     double maxForwardSearchMeters = 650,
+     double snapThresholdMeters = 45,
+     double lookAheadMeters = 28,
++    double? movementBearing,
++    double bearingPenaltyMeters = 28,
+   }) {
+     if (route.length < 2) return null;
+ 
+     var nearestSegment = 0;
+     var nearestT = 0.0;
+     var nearestDistance = double.infinity;
++    var nearestScore = double.infinity;
+     var projected = route.first;
+     var searchedMeters = 0.0;
+ 
+@@ -42,7 +45,20 @@
+ 
+       final candidate = _projectOnSegment(position, route[i], route[i + 1]);
+       final candidateDistance = distanceMeters(position, candidate.point);
+-      if (candidateDistance < nearestDistance) {
++      var candidateScore = candidateDistance;
++      if (movementBearing != null &&
++          movementBearing.isFinite &&
++          segmentLength >= 4) {
++        final segmentBearing = bearing(route[i], route[i + 1]);
++        final difference = bearingDistance(movementBearing, segmentBearing);
++        if (difference > 42) {
++          final normalizedPenalty =
++              ((difference - 42) / 138).clamp(0.0, 1.0).toDouble();
++          candidateScore += bearingPenaltyMeters * normalizedPenalty;
++        }
++      }
++      if (candidateScore < nearestScore) {
++        nearestScore = candidateScore;
+         nearestDistance = candidateDistance;
+         nearestSegment = i;
+         nearestT = candidate.t;
+diff -ruN RiderX_10_18/apps/driver_app/lib/views/home/driver_operation_page.dart RiderX_10_19/apps/driver_app/lib/views/home/driver_operation_page.dart
+--- RiderX_10_18/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-24 15:18:09.092213191 +0000
++++ RiderX_10_19/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-24 16:21:36.988117918 +0000
+@@ -206,6 +206,7 @@
+                   ? null
+                   : controller.currentPosition?.toLatLng(),
+               vehicleBearing: controller.vehicleBearing,
++              vehicleSpeedMps: controller.currentSpeedMps ?? 0,
+               showVehicleMarker: ride != null && controller.currentPosition != null,
+               animateVehiclePreview: false,
+               showPickupMarker: ride == null,
+diff -ruN RiderX_10_18/apps/driver_app/lib/widgets/app_map_view.dart RiderX_10_19/apps/driver_app/lib/widgets/app_map_view.dart
+--- RiderX_10_18/apps/driver_app/lib/widgets/app_map_view.dart	2026-07-23 14:02:28.000000000 +0000
++++ RiderX_10_19/apps/driver_app/lib/widgets/app_map_view.dart	2026-07-24 16:13:55.356129468 +0000
+@@ -20,6 +20,7 @@
+   final double bottomPadding;
+   final LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+   final bool showPickupMarker;
+@@ -44,6 +45,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+     this.showPickupMarker = true,
+@@ -72,6 +74,7 @@
+         bottomPadding: bottomPadding,
+         vehiclePosition: vehiclePosition,
+         vehicleBearing: vehicleBearing,
++        vehicleSpeedMps: vehicleSpeedMps,
+         showVehicleMarker: showVehicleMarker,
+         animateVehiclePreview: animateVehiclePreview,
+         showPickupMarker: showPickupMarker,
+@@ -97,6 +100,7 @@
+       bottomPadding: bottomPadding,
+       vehiclePosition: vehiclePosition,
+       vehicleBearing: vehicleBearing,
++      vehicleSpeedMps: vehicleSpeedMps,
+       showVehicleMarker: showVehicleMarker,
+       animateVehiclePreview: animateVehiclePreview,
+       showPickupMarker: showPickupMarker,
+diff -ruN RiderX_10_18/apps/driver_app/lib/widgets/google_app_map_view.dart RiderX_10_19/apps/driver_app/lib/widgets/google_app_map_view.dart
+--- RiderX_10_18/apps/driver_app/lib/widgets/google_app_map_view.dart	2026-07-24 15:22:10.976207139 +0000
++++ RiderX_10_19/apps/driver_app/lib/widgets/google_app_map_view.dart	2026-07-24 16:23:39.444114855 +0000
+@@ -26,6 +26,7 @@
+   final double bottomPadding;
+   final LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+   final bool showPickupMarker;
+@@ -50,6 +51,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+     this.showPickupMarker = true,
+@@ -98,6 +100,12 @@
+ 
+   LatLng? _lastCameraTarget;
+   double? _lastCameraBearing;
++  LatLng? _smoothedCameraTarget;
++  double? _smoothedCameraBearing;
++  DateTime? _lastVehicleTargetAt;
++  DateTime? _lastCameraFrameAt;
++  DateTime? _lastCameraUpdateAt;
++  bool _cameraMoveInFlight = false;
+ 
+   bool get _canUseGoogleMaps => AppEnv.googleMapsApiKey.trim().isNotEmpty;
+ 
+@@ -144,19 +152,19 @@
+ 
+     _movementAnimation = AnimationController(
+       vsync: this,
+-      duration: const Duration(milliseconds: 720),
++      duration: const Duration(milliseconds: 900),
+     )..addListener(() {
+         if (!mounted || _movementFrom == null || _movementTo == null) return;
+-        final curve = Curves.easeInOutCubic.transform(_movementAnimation.value);
++        final progress = Curves.linear.transform(_movementAnimation.value);
+         _displayVehiclePosition = LatLng(
+           _movementFrom!.latitude +
+-              (_movementTo!.latitude - _movementFrom!.latitude) * curve,
++              (_movementTo!.latitude - _movementFrom!.latitude) * progress,
+           _movementFrom!.longitude +
+-              (_movementTo!.longitude - _movementFrom!.longitude) * curve,
++              (_movementTo!.longitude - _movementFrom!.longitude) * progress,
+         );
+         _displayVehicleBearing =
+-            _interpolateBearing(_bearingFrom, _bearingTo, curve);
+-        unawaited(_refreshVehicleMarker());
++            _interpolateBearing(_bearingFrom, _bearingTo, progress);
++        _scheduleNavigationCameraFrame();
+         setState(() {});
+       });
+ 
+@@ -222,29 +230,35 @@
+         widget.vehiclePosition != null) {
+       _animateVehicleTo(widget.vehiclePosition!, widget.vehicleBearing);
+     } else if (oldWidget.vehicleBearing != widget.vehicleBearing &&
+-        widget.vehicleBearing != null) {
+-      _displayVehicleBearing = widget.vehicleBearing!;
+-      unawaited(_refreshVehicleMarker(force: true));
+-      if (widget.navigationMode && widget.followVehicle) {
+-        WidgetsBinding.instance
+-            .addPostFrameCallback((_) => _followVehicleCamera());
+-      }
++        widget.vehicleBearing != null &&
++        widget.vehicleSpeedMps >= 1.0 &&
++        _displayVehiclePosition != null) {
++      _animateVehicleTo(
++        _displayVehiclePosition!,
++        widget.vehicleBearing,
++        bearingOnly: true,
++      );
+     }
+ 
+     if (oldWidget.routePoints != widget.routePoints ||
+         oldWidget.destination != widget.destination ||
+         oldWidget.currentPosition != widget.currentPosition ||
+         oldWidget.navigationMode != widget.navigationMode ||
++        oldWidget.followVehicle != widget.followVehicle ||
+         oldWidget.bottomPadding != widget.bottomPadding) {
+       unawaited(_refreshVehicleMarker(force: true));
+       WidgetsBinding.instance.addPostFrameCallback((_) {
+         if (!mounted) return;
+-        if (widget.navigationMode && widget.followVehicle) {
+-          _followVehicleCamera(force: false);
+-        } else if (oldWidget.destination != widget.destination ||
+-            oldWidget.currentPosition != widget.currentPosition ||
+-            oldWidget.navigationMode != widget.navigationMode ||
+-            oldWidget.routePoints.isEmpty) {
++        if (widget.navigationMode &&
++            widget.followVehicle &&
++            (oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.followVehicle != widget.followVehicle)) {
++          _followVehicleCamera(force: true, animate: false);
++        } else if (!widget.navigationMode &&
++            (oldWidget.destination != widget.destination ||
++                oldWidget.currentPosition != widget.currentPosition ||
++                oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.routePoints.isEmpty)) {
+           _fitVisibleRoute();
+         }
+       });
+@@ -350,9 +364,6 @@
+               WidgetsBinding.instance.addPostFrameCallback((_) {
+                 _followVehicleCamera(force: true, animate: false);
+               });
+-              Future<void>.delayed(const Duration(milliseconds: 550), () {
+-                if (mounted) _followVehicleCamera(force: true);
+-              });
+             } else {
+               WidgetsBinding.instance
+                   .addPostFrameCallback((_) => _fitVisibleRoute());
+@@ -464,7 +475,7 @@
+       return CameraPosition(
+         target: frame?.cameraTarget ?? position,
+         zoom: widget.navigationZoom,
+-        bearing: frame?.bearing ?? widget.vehicleBearing ?? 0,
++        bearing: widget.vehicleBearing ?? frame?.bearing ?? 0,
+         tilt: 52,
+       );
+     }
+@@ -759,16 +770,48 @@
+     }
+   }
+ 
++  void _scheduleNavigationCameraFrame() {
++    if (!mounted ||
++        !widget.navigationMode ||
++        !widget.followVehicle ||
++        _displayVehiclePosition == null) {
++      return;
++    }
++
++    final now = DateTime.now();
++    if (_lastCameraFrameAt != null &&
++        now.difference(_lastCameraFrameAt!).inMilliseconds < 64) {
++      return;
++    }
++    _lastCameraFrameAt = now;
++    unawaited(_updateNavigationCameraFrame());
++  }
++
+   Future<void> _followVehicleCamera({
+     LatLng? target,
+     double? bearingOverride,
+     bool force = false,
+     bool animate = true,
++  }) {
++    return _updateNavigationCameraFrame(
++      target: target,
++      bearingOverride: bearingOverride,
++      force: force,
++      animate: animate,
++    );
++  }
++
++  Future<void> _updateNavigationCameraFrame({
++    LatLng? target,
++    double? bearingOverride,
++    bool force = false,
++    bool animate = false,
+   }) async {
+     if (!_mapReady ||
+         _mapController == null ||
+         !widget.navigationMode ||
+-        !widget.followVehicle) {
++        !widget.followVehicle ||
++        _cameraMoveInFlight) {
+       return;
+     }
+ 
+@@ -777,45 +820,104 @@
+     if (position == null) return;
+ 
+     final rawFrame = _navigationFrame(position, widget.routePoints);
+-    final frame = rawFrame != null && rawFrame.distanceMeters <= 55 ? rawFrame : null;
+-    final bearing = _normalizeBearing(
++    final frame =
++        rawFrame != null && rawFrame.distanceMeters <= 45 ? rawFrame : null;
++    final animationDistance = _movementFrom != null && _movementTo != null
++        ? _distanceMeters(_movementFrom!, _movementTo!)
++        : 0.0;
++    final moving = widget.vehicleSpeedMps >= .9 ||
++        (_movementAnimation.isAnimating && animationDistance >= 2.0);
++
++    final desiredBearing = _normalizeBearing(
+       bearingOverride ??
+-          frame?.bearing ??
+-          widget.vehicleBearing ??
+-          _displayVehicleBearing,
++          (moving
++              ? _displayVehicleBearing
++              : (_smoothedCameraBearing ??
++                  _lastCameraBearing ??
++                  _cameraBearing)),
+     );
+-    final cameraTarget = frame?.cameraTarget ?? position;
++
++    final desiredTarget = !moving && !force
++        ? (_smoothedCameraTarget ?? position)
++        : (frame?.cameraTarget ?? position);
++
++    final now = DateTime.now();
++    final elapsedSeconds = _lastCameraUpdateAt == null
++        ? .08
++        : math.max(
++            .016,
++            now.difference(_lastCameraUpdateAt!).inMilliseconds / 1000,
++          ).toDouble();
++
++    if (force || _smoothedCameraTarget == null) {
++      _smoothedCameraTarget = desiredTarget;
++    } else {
++      final targetDistance =
++          _distanceMeters(_smoothedCameraTarget!, desiredTarget);
++      final amount = targetDistance > 45
++          ? .52
++          : targetDistance > 15
++              ? .34
++              : .24;
++      _smoothedCameraTarget = _interpolateLatLng(
++        _smoothedCameraTarget!,
++        desiredTarget,
++        amount,
++      );
++    }
++
++    if (force || _smoothedCameraBearing == null) {
++      _smoothedCameraBearing = desiredBearing;
++    } else if (moving) {
++      _smoothedCameraBearing = _limitBearingStep(
++        _smoothedCameraBearing!,
++        desiredBearing,
++        maxDegrees: 52 * elapsedSeconds,
++      );
++    }
++
++    final cameraTarget = _smoothedCameraTarget!;
++    final cameraBearing =
++        _normalizeBearing(_smoothedCameraBearing ?? desiredBearing);
+ 
+     if (!force &&
+         _lastCameraTarget != null &&
+-        _distanceMeters(_lastCameraTarget!, cameraTarget) < 2.5 &&
+-        _bearingDistance(_lastCameraBearing ?? bearing, bearing) < 1.5) {
++        _distanceMeters(_lastCameraTarget!, cameraTarget) < .35 &&
++        _bearingDistance(
++              _lastCameraBearing ?? cameraBearing,
++              cameraBearing,
++            ) <
++            .25) {
+       return;
+     }
+ 
+     _lastCameraTarget = cameraTarget;
+-    _lastCameraBearing = bearing;
++    _lastCameraBearing = cameraBearing;
++    _lastCameraUpdateAt = now;
++    _cameraMoveInFlight = true;
+ 
+-    final camera = CameraUpdate.newCameraPosition(
++    final update = CameraUpdate.newCameraPosition(
+       CameraPosition(
+         target: cameraTarget,
+         zoom: widget.navigationZoom,
+-        bearing: bearing,
++        bearing: cameraBearing,
+         tilt: 52,
+       ),
+     );
+ 
+     try {
+-      if (animate) {
++      if (animate && force) {
+         await _mapController?.animateCamera(
+-          camera,
+-          duration: const Duration(milliseconds: 520),
++          update,
++          duration: const Duration(milliseconds: 760),
+         );
+       } else {
+-        await _mapController?.moveCamera(camera);
++        await _mapController?.moveCamera(update);
+       }
+     } catch (_) {
+-      // A platform view pode ainda estar finalizando a criação no Flutter Web.
++      // A platform view pode ainda estar finalizando um frame anterior.
++    } finally {
++      _cameraMoveInFlight = false;
+     }
+   }
+ 
+@@ -824,44 +926,74 @@
+     _cameraBearing = position.bearing;
+   }
+ 
+-  void _animateVehicleTo(LatLng target, double? targetBearing) {
++  void _animateVehicleTo(
++    LatLng target,
++    double? targetBearing, {
++    bool bearingOnly = false,
++  }) {
+     final current = _displayVehiclePosition ?? target;
+-    final rawFrame = _navigationFrame(target, widget.routePoints);
+-    final frame = rawFrame != null && rawFrame.distanceMeters <= 55
+-        ? rawFrame
+-        : null;
+-    final resolvedBearing = frame?.bearing ??
+-        targetBearing ??
+-        (_distanceMeters(current, target) > 1
+-            ? _bearing(current, target)
+-            : _displayVehicleBearing);
++    final distance = _distanceMeters(current, target);
++    final speed = widget.vehicleSpeedMps.isFinite
++        ? math.max(0.0, widget.vehicleSpeedMps)
++        : 0.0;
++
++    // Quando o veículo está parado, pequenas oscilações do GPS não devem
++    // deslocar o ícone nem antecipar uma conversão na esquina.
++    if (!bearingOnly && speed < .75 && distance < 5.5) {
++      return;
++    }
++
++    final resolvedBearing = speed >= .9
++        ? _normalizeBearing(
++            targetBearing ??
++                (distance > 1.2
++                    ? _bearing(current, target)
++                    : _displayVehicleBearing),
++          )
++        : _displayVehicleBearing;
++
++    if (!bearingOnly && distance > 120) {
++      _movementAnimation.stop();
++      _displayVehiclePosition = target;
++      _displayVehicleBearing = resolvedBearing;
++      _movementFrom = target;
++      _movementTo = target;
++      _bearingFrom = resolvedBearing;
++      _bearingTo = resolvedBearing;
++      _lastVehicleTargetAt = DateTime.now();
++      if (mounted) setState(() {});
++      unawaited(
++        _followVehicleCamera(
++          target: target,
++          bearingOverride: resolvedBearing,
++          force: true,
++          animate: false,
++        ),
++      );
++      return;
++    }
++
++    final now = DateTime.now();
++    final sampleInterval = _lastVehicleTargetAt == null
++        ? 820
++        : now.difference(_lastVehicleTargetAt!).inMilliseconds;
++    _lastVehicleTargetAt = now;
++    final durationMs =
++        (sampleInterval + 140).clamp(760, 1280).toInt();
+ 
+     _movementFrom = current;
+-    _movementTo = target;
++    _movementTo = bearingOnly ? current : target;
+     _bearingFrom = _displayVehicleBearing;
+     _bearingTo = resolvedBearing;
++    _movementAnimation.duration = Duration(milliseconds: durationMs);
+     _movementAnimation
+       ..stop()
+       ..value = 0
+       ..forward();
+-
+-    if (widget.navigationMode && widget.followVehicle) {
+-      WidgetsBinding.instance.addPostFrameCallback(
+-        (_) => _followVehicleCamera(
+-          target: target,
+-          bearingOverride: resolvedBearing,
+-        ),
+-      );
+-    }
+   }
+ 
+   double _effectiveVehicleBearing() {
+-    final position = _displayVehiclePosition ?? widget.vehiclePosition;
+-    if (position != null) {
+-      final frame = _navigationFrame(position, widget.routePoints);
+-      if (frame != null && frame.distanceMeters <= 55) return frame.bearing;
+-    }
+-    return widget.vehicleBearing ?? _displayVehicleBearing;
++    return _normalizeBearing(_displayVehicleBearing);
+   }
+ 
+   int get _vehicleMarkerHeight {
+@@ -877,10 +1009,15 @@
+   LatLng? _vehicleMarkerPosition() {
+     final raw = _displayVehiclePosition ?? widget.vehiclePosition;
+     if (raw == null) return null;
++
++    // No modo de navegação, o ícone acompanha a posição interpolada do GPS.
++    // Reprojetá-lo a cada frame sobre uma polyline que também está sendo
++    // cortada causava pequenos saltos visuais.
++    if (widget.navigationMode) return raw;
+     if (widget.routePoints.length < 2) return raw;
+ 
+     final frame = _navigationFrame(raw, widget.routePoints);
+-    if (frame == null || frame.distanceMeters > 45) return raw;
++    if (frame == null || frame.distanceMeters > 35) return raw;
+     return frame.projected;
+   }
+ 
+@@ -1082,13 +1219,13 @@
+       points,
+       nearestSegment,
+       nearestT,
+-      38,
++      20,
+     );
+     final cameraTarget = _pointAhead(
+       points,
+       nearestSegment,
+       nearestT,
+-      72,
++      28,
+     );
+     final bearing = _distanceMeters(projected, headingTarget) > .5
+         ? _bearing(projected, headingTarget)
+@@ -1193,6 +1330,30 @@
+     return _normalizeBearing(math.atan2(y, x) * 180 / math.pi);
+   }
+ 
++  static LatLng _interpolateLatLng(
++    LatLng from,
++    LatLng to,
++    double amount,
++  ) {
++    final t = amount.clamp(0.0, 1.0).toDouble();
++    return LatLng(
++      from.latitude + (to.latitude - from.latitude) * t,
++      from.longitude + (to.longitude - from.longitude) * t,
++    );
++  }
++
++  static double _limitBearingStep(
++    double from,
++    double to, {
++    required double maxDegrees,
++  }) {
++    final normalizedFrom = _normalizeBearing(from);
++    final delta = ((_normalizeBearing(to) - normalizedFrom + 540) % 360) - 180;
++    final limited =
++        delta.clamp(-maxDegrees, maxDegrees).toDouble();
++    return _normalizeBearing(normalizedFrom + limited);
++  }
++
+   static double _normalizeBearing(double value) => (value % 360 + 360) % 360;
+ 
+   static double _bearingDistance(double a, double b) {
+diff -ruN RiderX_10_18/apps/driver_app/lib/widgets/maplibre_app_map_view.dart RiderX_10_19/apps/driver_app/lib/widgets/maplibre_app_map_view.dart
+--- RiderX_10_18/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 15:25:18.064202458 +0000
++++ RiderX_10_19/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 16:23:39.444114855 +0000
+@@ -26,6 +26,7 @@
+   final double bottomPadding;
+   final gmaps.LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+   final bool showPickupMarker;
+@@ -50,6 +51,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+     this.showPickupMarker = true,
+@@ -101,6 +103,12 @@
+   bool _imagesLoaded = false;
+   gmaps.LatLng? _lastCameraTarget;
+   double? _lastCameraBearing;
++  gmaps.LatLng? _smoothedCameraTarget;
++  double? _smoothedCameraBearing;
++  DateTime? _lastVehicleTargetAt;
++  DateTime? _lastCameraFrameAt;
++  DateTime? _lastCameraUpdateAt;
++  bool _cameraMoveInFlight = false;
+ 
+   String get _vehicleImageName =>
+       widget.vehicleType.toLowerCase() == 'moto' ? 'vehicle-moto' : 'vehicle-car';
+@@ -108,11 +116,8 @@
+   @override
+   void initState() {
+     super.initState();
+-    _displayVehiclePosition = _snapMainVehicle(widget.vehiclePosition);
+-    _displayVehicleBearing = _routeBearingFor(
+-      _displayVehiclePosition,
+-      fallback: widget.vehicleBearing ?? 0,
+-    );
++    _displayVehiclePosition = widget.vehiclePosition;
++    _displayVehicleBearing = widget.vehicleBearing ?? 0;
+ 
+     for (final vehicle in widget.nearbyVehicles) {
+       _fleetDisplayPositions[vehicle.id] = vehicle.position;
+@@ -129,7 +134,7 @@
+ 
+     _movementAnimation = AnimationController(
+       vsync: this,
+-      duration: const Duration(milliseconds: 720),
++      duration: const Duration(milliseconds: 900),
+     )..addListener(_onMovementTick);
+ 
+     _fleetAnimation = AnimationController(
+@@ -151,15 +156,21 @@
+       }
+     }
+ 
+-    if (oldWidget.vehiclePosition != widget.vehiclePosition ||
+-        oldWidget.vehicleBearing != widget.vehicleBearing) {
+-      final target = _snapMainVehicle(widget.vehiclePosition);
+-      if (target != null) {
+-        _animateVehicleTo(
+-          target,
+-          _routeBearingFor(target, fallback: widget.vehicleBearing ?? 0),
+-        );
+-      }
++    if (oldWidget.vehiclePosition != widget.vehiclePosition &&
++        widget.vehiclePosition != null) {
++      _animateVehicleTo(
++        widget.vehiclePosition!,
++        widget.vehicleBearing,
++      );
++    } else if (oldWidget.vehicleBearing != widget.vehicleBearing &&
++        widget.vehicleBearing != null &&
++        widget.vehicleSpeedMps >= 1.0 &&
++        _displayVehiclePosition != null) {
++      _animateVehicleTo(
++        _displayVehiclePosition!,
++        widget.vehicleBearing,
++        bearingOnly: true,
++      );
+     }
+ 
+     if (oldWidget.vehicleType != widget.vehicleType) {
+@@ -186,12 +197,16 @@
+       _scheduleAnnotationSync();
+       WidgetsBinding.instance.addPostFrameCallback((_) {
+         if (!mounted) return;
+-        if (widget.navigationMode && widget.followVehicle) {
+-          _followVehicleCamera(force: false);
+-        } else if (oldWidget.currentPosition != widget.currentPosition ||
+-            oldWidget.destination != widget.destination ||
+-            oldWidget.navigationMode != widget.navigationMode ||
+-            oldWidget.routePoints.isEmpty) {
++        if (widget.navigationMode &&
++            widget.followVehicle &&
++            (oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.followVehicle != widget.followVehicle)) {
++          _followVehicleCamera(force: true, animate: false);
++        } else if (!widget.navigationMode &&
++            (oldWidget.currentPosition != widget.currentPosition ||
++                oldWidget.destination != widget.destination ||
++                oldWidget.navigationMode != widget.navigationMode ||
++                oldWidget.routePoints.isEmpty)) {
+           _fitVisibleRoute();
+         }
+       });
+@@ -220,16 +235,17 @@
+ 
+   void _onMovementTick() {
+     if (_movementFrom == null || _movementTo == null) return;
+-    final t = Curves.easeOutCubic.transform(_movementAnimation.value);
+-    final interpolated = gmaps.LatLng(
++    final progress = Curves.linear.transform(_movementAnimation.value);
++    _displayVehiclePosition = gmaps.LatLng(
+       _movementFrom!.latitude +
+-          (_movementTo!.latitude - _movementFrom!.latitude) * t,
++          (_movementTo!.latitude - _movementFrom!.latitude) * progress,
+       _movementFrom!.longitude +
+-          (_movementTo!.longitude - _movementFrom!.longitude) * t,
++          (_movementTo!.longitude - _movementFrom!.longitude) * progress,
+     );
+-    _displayVehiclePosition = _snapMainVehicle(interpolated);
+-    _displayVehicleBearing = _interpolateBearing(_bearingFrom, _bearingTo, t);
++    _displayVehicleBearing =
++        _interpolateBearing(_bearingFrom, _bearingTo, progress);
+     unawaited(_updateVehicleSymbol());
++    _scheduleNavigationCameraFrame();
+   }
+ 
+   void _onFleetTick() {
+@@ -250,12 +266,57 @@
+     unawaited(_updateFleetSymbols());
+   }
+ 
+-  void _animateVehicleTo(gmaps.LatLng target, double bearing) {
++  void _animateVehicleTo(
++    gmaps.LatLng target,
++    double? targetBearing, {
++    bool bearingOnly = false,
++  }) {
+     final from = _displayVehiclePosition ?? target;
++    final distance = _haversineMeters(from, target);
++    final speed = widget.vehicleSpeedMps.isFinite
++        ? math.max(0.0, widget.vehicleSpeedMps)
++        : 0.0;
++
++    if (!bearingOnly && speed < .75 && distance < 5.5) {
++      return;
++    }
++
++    final bearing = speed >= .9
++        ? _normalizeBearing(
++            targetBearing ??
++                (distance > 1.2
++                    ? _bearing(from, target)
++                    : _displayVehicleBearing),
++          )
++        : _displayVehicleBearing;
++
++    if (!bearingOnly && distance > 120) {
++      _movementAnimation.stop();
++      _displayVehiclePosition = target;
++      _displayVehicleBearing = bearing;
++      _movementFrom = target;
++      _movementTo = target;
++      _bearingFrom = bearing;
++      _bearingTo = bearing;
++      _lastVehicleTargetAt = DateTime.now();
++      unawaited(_updateVehicleSymbol());
++      unawaited(_followVehicleCamera(force: true, animate: false));
++      return;
++    }
++
++    final now = DateTime.now();
++    final sampleInterval = _lastVehicleTargetAt == null
++        ? 820
++        : now.difference(_lastVehicleTargetAt!).inMilliseconds;
++    _lastVehicleTargetAt = now;
++    final durationMs =
++        (sampleInterval + 140).clamp(760, 1280).toInt();
++
+     _movementFrom = from;
+-    _movementTo = target;
++    _movementTo = bearingOnly ? from : target;
+     _bearingFrom = _displayVehicleBearing;
+     _bearingTo = bearing;
++    _movementAnimation.duration = Duration(milliseconds: durationMs);
+     _movementAnimation
+       ..stop()
+       ..value = 0
+@@ -576,18 +637,15 @@
+   }
+ 
+   ml.SymbolOptions _vehicleOptions() {
+-    final snapped = _snapMainVehicle(_displayVehiclePosition) ??
+-        _displayVehiclePosition ??
++    final position = _displayVehiclePosition ??
+         widget.currentPosition ??
+         const gmaps.LatLng(0, 0);
+-    final bearing = _routeBearingFor(
+-      snapped,
+-      fallback: _displayVehicleBearing,
+-    );
+     final offset = AppEnv.mapLibreVehicleRotationOffset;
+-    final screenBearing = _normalizeBearing(bearing - _cameraBearing + offset);
++    final screenBearing = _normalizeBearing(
++      _displayVehicleBearing - _cameraBearing + offset,
++    );
+     return ml.SymbolOptions(
+-      geometry: _toMl(snapped),
++      geometry: _toMl(position),
+       iconImage: _vehicleImageName,
+       iconSize: _vehicleIconSize,
+       iconAnchor: 'center',
+@@ -718,9 +776,8 @@
+         (widget.routePoints.isNotEmpty ? widget.routePoints.first : null) ??
+         widget.destination ??
+         const gmaps.LatLng(-16.44155, -51.117812);
+-    final bearing = widget.navigationMode
+-        ? _routeBearingFor(target, fallback: widget.vehicleBearing ?? 0)
+-        : 0.0;
++    final bearing =
++        widget.navigationMode ? (widget.vehicleBearing ?? 0) : 0.0;
+     return ml.CameraPosition(
+       target: _toMl(target),
+       zoom: widget.navigationMode ? widget.navigationZoom : 15.5,
+@@ -788,44 +845,150 @@
+     }
+   }
+ 
++  void _scheduleNavigationCameraFrame() {
++    if (!mounted ||
++        !widget.navigationMode ||
++        !widget.followVehicle ||
++        _displayVehiclePosition == null) {
++      return;
++    }
++
++    final now = DateTime.now();
++    if (_lastCameraFrameAt != null &&
++        now.difference(_lastCameraFrameAt!).inMilliseconds < 64) {
++      return;
++    }
++    _lastCameraFrameAt = now;
++    unawaited(_updateNavigationCameraFrame());
++  }
++
+   Future<void> _followVehicleCamera({
+     bool force = false,
+     bool animate = true,
++  }) {
++    return _updateNavigationCameraFrame(
++      force: force,
++      animate: animate,
++    );
++  }
++
++  Future<void> _updateNavigationCameraFrame({
++    bool force = false,
++    bool animate = false,
+   }) async {
+     final controller = _controller;
+-    final rawPosition = _displayVehiclePosition;
+-    if (!_styleLoaded || controller == null || rawPosition == null) return;
++    final position = _displayVehiclePosition;
++    if (!_styleLoaded ||
++        controller == null ||
++        position == null ||
++        !widget.navigationMode ||
++        !widget.followVehicle ||
++        _cameraMoveInFlight) {
++      return;
++    }
++
+     final projection = widget.routePoints.length >= 2
+-        ? _projectOnRoute(rawPosition, widget.routePoints)
++        ? _projectOnRoute(position, widget.routePoints)
+         : null;
+-    final onRoute = projection != null && projection.distanceMeters <= 55;
+-    final position = onRoute ? projection.position : rawPosition;
+-    final bearing = onRoute ? projection.bearing : _displayVehicleBearing;
+-    final ahead = onRoute ? (_pointAheadOnRoute(position, 85) ?? position) : position;
++    final onRoute = projection != null && projection.distanceMeters <= 45;
++    final animationDistance = _movementFrom != null && _movementTo != null
++        ? _haversineMeters(_movementFrom!, _movementTo!)
++        : 0.0;
++    final moving = widget.vehicleSpeedMps >= .9 ||
++        (_movementAnimation.isAnimating && animationDistance >= 2.0);
++
++    final desiredBearing = _normalizeBearing(
++      moving
++          ? _displayVehicleBearing
++          : (_smoothedCameraBearing ??
++              _lastCameraBearing ??
++              _cameraBearing),
++    );
++    final routePosition = onRoute ? projection.position : position;
++    final routeAhead = onRoute
++        ? (_pointAheadOnRoute(routePosition, 28) ?? routePosition)
++        : position;
++    final desiredTarget = !moving && !force
++        ? (_smoothedCameraTarget ?? position)
++        : routeAhead;
++
++    final now = DateTime.now();
++    final elapsedSeconds = _lastCameraUpdateAt == null
++        ? .08
++        : math.max(
++            .016,
++            now.difference(_lastCameraUpdateAt!).inMilliseconds / 1000,
++          ).toDouble();
++
++    if (force || _smoothedCameraTarget == null) {
++      _smoothedCameraTarget = desiredTarget;
++    } else {
++      final distance =
++          _haversineMeters(_smoothedCameraTarget!, desiredTarget);
++      final amount = distance > 45
++          ? .52
++          : distance > 15
++              ? .34
++              : .24;
++      _smoothedCameraTarget = _interpolateLatLng(
++        _smoothedCameraTarget!,
++        desiredTarget,
++        amount,
++      );
++    }
++
++    if (force || _smoothedCameraBearing == null) {
++      _smoothedCameraBearing = desiredBearing;
++    } else if (moving) {
++      _smoothedCameraBearing = _limitBearingStep(
++        _smoothedCameraBearing!,
++        desiredBearing,
++        maxDegrees: 52 * elapsedSeconds,
++      );
++    }
++
++    final cameraTarget = _smoothedCameraTarget!;
++    final cameraBearing =
++        _normalizeBearing(_smoothedCameraBearing ?? desiredBearing);
+ 
+     if (!force &&
+         _lastCameraTarget != null &&
+-        _haversineMeters(_lastCameraTarget!, ahead) < 2.5 &&
+-        _bearingDistance(_lastCameraBearing ?? bearing, bearing) < 2) {
++        _haversineMeters(_lastCameraTarget!, cameraTarget) < .35 &&
++        _bearingDistance(
++              _lastCameraBearing ?? cameraBearing,
++              cameraBearing,
++            ) <
++            .25) {
+       return;
+     }
+-    _lastCameraTarget = ahead;
+-    _lastCameraBearing = bearing;
+-    final camera = ml.CameraPosition(
+-      target: _toMl(ahead),
+-      zoom: widget.navigationZoom,
+-      bearing: bearing,
+-      tilt: 52,
++
++    _lastCameraTarget = cameraTarget;
++    _lastCameraBearing = cameraBearing;
++    _lastCameraUpdateAt = now;
++    _cameraMoveInFlight = true;
++
++    final update = ml.CameraUpdate.newCameraPosition(
++      ml.CameraPosition(
++        target: _toMl(cameraTarget),
++        zoom: widget.navigationZoom,
++        bearing: cameraBearing,
++        tilt: 52,
++      ),
+     );
+-    final update = ml.CameraUpdate.newCameraPosition(camera);
++
+     try {
+-      if (animate) {
+-        await controller.animateCamera(update, duration: const Duration(milliseconds: 650));
++      if (animate && force) {
++        await controller.animateCamera(
++          update,
++          duration: const Duration(milliseconds: 760),
++        );
+       } else {
+         await controller.moveCamera(update);
+       }
+     } catch (_) {
+-      if (force) await controller.moveCamera(update);
++      // O mapa pode ignorar um frame enquanto finaliza a atualização anterior.
++    } finally {
++      _cameraMoveInFlight = false;
+     }
+   }
+ 
+@@ -1000,6 +1163,30 @@
+     return 2 * radius * math.asin(math.sqrt(h));
+   }
+ 
++  static gmaps.LatLng _interpolateLatLng(
++    gmaps.LatLng from,
++    gmaps.LatLng to,
++    double amount,
++  ) {
++    final t = amount.clamp(0.0, 1.0).toDouble();
++    return gmaps.LatLng(
++      from.latitude + (to.latitude - from.latitude) * t,
++      from.longitude + (to.longitude - from.longitude) * t,
++    );
++  }
++
++  static double _limitBearingStep(
++    double from,
++    double to, {
++    required double maxDegrees,
++  }) {
++    final normalizedFrom = _normalizeBearing(from);
++    final delta = ((_normalizeBearing(to) - normalizedFrom + 540) % 360) - 180;
++    final limited =
++        delta.clamp(-maxDegrees, maxDegrees).toDouble();
++    return _normalizeBearing(normalizedFrom + limited);
++  }
++
+   static double _normalizeBearing(double value) => (value % 360 + 360) % 360;
+ 
+   static double _bearingDistance(double a, double b) =>
+diff -ruN RiderX_10_18/apps/driver_app/pubspec.yaml RiderX_10_19/apps/driver_app/pubspec.yaml
+--- RiderX_10_18/apps/driver_app/pubspec.yaml	2026-07-24 15:14:10.912219150 +0000
++++ RiderX_10_19/apps/driver_app/pubspec.yaml	2026-07-24 16:24:58.796112869 +0000
+@@ -1,7 +1,7 @@
+ name: uber_driver_app
+ description: App Motorista Rider X - Etapa 10.2 com pagamentos híbridos
+ publish_to: 'none'
+-version: 1.0.3+17
++version: 1.0.4+18
+ 
+ environment:
+   sdk: '>=3.4.0 <4.0.0'
+diff -ruN RiderX_10_18/scripts/run_hotfix_10_19_navigation.ps1 RiderX_10_19/scripts/run_hotfix_10_19_navigation.ps1
+--- RiderX_10_18/scripts/run_hotfix_10_19_navigation.ps1	1970-01-01 00:00:00.000000000 +0000
++++ RiderX_10_19/scripts/run_hotfix_10_19_navigation.ps1	2026-07-24 16:25:43.296111756 +0000
+@@ -0,0 +1,47 @@
++param(
++  [ValidateSet("none", "client", "driver", "apk")]
++  [string]$FlutterAction = "none"
++)
++
++$ErrorActionPreference = "Stop"
++$Root = Split-Path -Parent $PSScriptRoot
++Set-Location $Root
++
++function Invoke-Flutter([string]$AppPath, [string[]]$Arguments) {
++  Push-Location (Join-Path $Root $AppPath)
++  try {
++    if (Get-Command fvm -ErrorAction SilentlyContinue) {
++      & fvm flutter @Arguments
++    } else {
++      & flutter @Arguments
++    }
++    if ($LASTEXITCODE -ne 0) {
++      throw "Flutter falhou em $AppPath: $($Arguments -join ' ')"
++    }
++  }
++  finally {
++    Pop-Location
++  }
++}
++
++foreach ($App in @("apps\client_app", "apps\driver_app")) {
++  Write-Host "[10.19] Atualizando $App..." -ForegroundColor Cyan
++  Invoke-Flutter $App @("clean")
++  Invoke-Flutter $App @("pub", "get")
++}
++
++switch ($FlutterAction) {
++  "client" {
++    Invoke-Flutter "apps\client_app" @("run")
++  }
++  "driver" {
++    Invoke-Flutter "apps\driver_app" @("run")
++  }
++  "apk" {
++    Invoke-Flutter "apps\client_app" @("build", "apk", "--release")
++    Invoke-Flutter "apps\driver_app" @("build", "apk", "--release")
++  }
++  default {
++    Write-Host "[10.19] Apps preparados. Não há db push nem deploy de Edge Functions." -ForegroundColor Green
++  }
++}

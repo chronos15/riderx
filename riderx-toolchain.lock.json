@@ -1,0 +1,18 @@
+{
+  "stage": "10.42",
+  "releaseCandidate": "RC1.1",
+  "flutter": "3.38.6",
+  "dart": "3.10.7",
+  "node": "22.16.0",
+  "npm": "10.9.2",
+  "java": "21",
+  "gradle": "8.13",
+  "androidGradlePlugin": "8.13.2",
+  "kotlin": "2.3.10",
+  "compileSdk": 36,
+  "targetSdk": 36,
+  "minSdk": 24,
+  "androidNdk": "28.2.13676358",
+  "gradleDistributionSha256": "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78",
+  "gradleWrapperJarSha256": "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f"
+}

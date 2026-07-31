@@ -1,0 +1,5 @@
+# Copie para android/key.properties e nunca versione o arquivo real.
+storePassword=SENHA_DO_KEYSTORE
+keyPassword=SENHA_DA_CHAVE
+keyAlias=riderx
+storeFile=../keystore/riderx-client-upload.jks

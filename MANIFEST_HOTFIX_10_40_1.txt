@@ -1,0 +1,14 @@
+RiderX — Manifesto do Hotfix 10.40.1
+Data: 2026-07-27
+Base: Etapa 10.40
+
+A	HOTFIX_10_40_1_APPLIED.txt
+A	MANIFEST_HOTFIX_10_40_1.txt
+A	README_HOTFIX_ETAPA_10_40_1_CHAMADA_MOTORISTA_TELA_PRETA.md
+M	apps/driver_app/android/app/src/main/AndroidManifest.xml
+M	apps/driver_app/lib/views/home/driver_operation_page.dart
+A	apps/driver_app/lib/widgets/incoming_offer_layout.dart
+M	apps/driver_app/pubspec.yaml
+A	apps/driver_app/test/incoming_offer_layout_test.dart
+A	scripts/run_hotfix_10_40_1_incoming_offer.ps1
+A	scripts/verify_hotfix_10_40_1.ps1

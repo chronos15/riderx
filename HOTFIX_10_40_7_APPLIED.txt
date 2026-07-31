@@ -1,0 +1,5 @@
+RiderX Hotfix 10.40.7
+- Restaura incoming_offer_layout.dart no app Motorista.
+- Reinclui o teste do layout responsivo da chamada.
+- Garante consistência com driver_operation_page.dart.
+- Versão Motorista: 1.0.23+39.

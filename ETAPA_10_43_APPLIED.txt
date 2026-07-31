@@ -1,0 +1,8 @@
+RiderX Etapa 10.43 aplicada.
+Escopo: infraestrutura e testes de regressão.
+Código funcional alterado: nenhum.
+E2E remoto: bloqueado por padrão.
+22 contratos Node adicionados e aprovados.
+E2E local protegido contra produção.
+268 arquivos funcionais preservados.
+53 verificações estruturais aprovadas.

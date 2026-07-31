@@ -1,0 +1,4 @@
+RiderX Hotfix 10.40.24 aplicado.
+
+Correção de compatibilidade entre com.mapbox.common.location.Location e o filtro de fluidez da navegação.
+Versão Motorista: 1.0.37+53.

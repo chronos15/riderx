@@ -1,0 +1,13 @@
+RIDER X — HOTFIX 10.21
+
+Corrige a criação da conta Stripe Connect no Brasil solicitando em conjunto:
+- card_payments
+- transfers
+
+Publicar:
+  powershell -ExecutionPolicy Bypass -File .\scripts\deploy_hotfix_10_21.ps1
+
+Não precisa db push, recompilar Flutter ou gerar APK.
+
+Documentação completa:
+  README_HOTFIX_ETAPA_10_21_STRIPE_CONNECT_BR_CAPABILITIES.md

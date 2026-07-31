@@ -1,0 +1,12 @@
+apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/MainActivity.kt
+apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
+apps/driver_app/lib/widgets/native_free_drive_navigation_map.dart
+apps/driver_app/pubspec.yaml
+apps/client_app/lib/widgets/mapbox_app_map_view.dart
+apps/client_app/lib/views/home/client_home_page.dart
+apps/client_app/pubspec.yaml
+scripts/run_hotfix_10_40_12_map_theme_route.ps1
+scripts/verify_hotfix_10_40_12.py
+README_HOTFIX_ETAPA_10_40_12_TEMA_ROTA_MARKERS_LIFECYCLE.md
+HOTFIX_10_40_12_APPLIED.txt
+MANIFEST_HOTFIX_10_40_12.txt

@@ -1,0 +1,38 @@
+RiderX Hotfix 10.40.33
+======================
+
+Escopo
+- app motorista bloqueado enquanto o serviço de localização estiver desligado;
+- validação obrigatória adicional antes de ficar online;
+- Free Drive nativo também bloqueado sem GPS e com TripSession interrompida;
+- chamadas exibidas sobre o Free Drive por FCM e Supabase Realtime;
+- ações Recusar, Ver rota e Aceitar entregues ao fluxo idempotente existente;
+- proteção contra modal duplicado da mesma oferta;
+- recuperação controlada da NavigationCamera para FOLLOWING perto de curvas;
+- RouteLine oficial ordenada abaixo do puck no modo normal;
+- fluxo de fila, reroute, pagamento e ausência de rastro do 10.40.32 preservados.
+
+Supabase
+- nenhuma migration nova;
+- nenhuma Edge Function precisa ser publicada.
+
+Aplicativo
+- recompilar somente apps/driver_app;
+- versão: 1.0.40+56.
+
+Validação
+- execute: python scripts/verify_hotfix_10_40_31.py
+- execute: python scripts/verify_hotfix_10_40_32.py
+- execute: python scripts/verify_hotfix_10_40_33.py
+
+Limitação do ambiente
+- Flutter não está instalado neste ambiente;
+- o Gradle Wrapper não consegue baixar sua distribuição sem acesso externo;
+- portanto o build final deve ser executado na máquina de desenvolvimento.
+
+Resultados no ambiente de preparação
+- Hotfix 10.40.31: 52 verificações aprovadas;
+- Hotfix 10.40.32: 39 verificações aprovadas;
+- Hotfix 10.40.33: 45 verificações aprovadas;
+- parser Kotlin isolado: nenhum erro de sintaxe; referências Android/Mapbox exigem o classpath Gradle;
+- diff: nenhum erro de whitespace.

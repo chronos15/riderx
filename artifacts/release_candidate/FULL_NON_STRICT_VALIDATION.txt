@@ -1,0 +1,171 @@
+[WARN] apps/client_app/.env ainda não configurou: URL Supabase, anon key Supabase.
+[WARN] apps/driver_app/.env ainda não configurou: URL Supabase, anon key Supabase.
+[WARN] apps/admin_panel/.env ainda não configurou: URL Supabase, anon key Supabase.
+[OK] Ambiente Rider X validado em modo development; relatório sem valores sensíveis: artifacts/release_candidate/env-preflight.json
+[OK] 01 - arquivo obrigatório: .fvmrc
+[OK] 02 - arquivo obrigatório: .nvmrc
+[OK] 03 - arquivo obrigatório: .java-version
+[OK] 04 - arquivo obrigatório: .gitattributes
+[OK] 05 - arquivo obrigatório: .gitignore
+[OK] 06 - arquivo obrigatório: riderx-toolchain.lock.json
+[OK] 07 - arquivo obrigatório: scripts/check_toolchain_10_42.py
+[OK] 08 - arquivo obrigatório: scripts/prepare_release_env_10_42.py
+[OK] 09 - arquivo obrigatório: scripts/generate_lockfiles_10_42.ps1
+[OK] 10 - arquivo obrigatório: scripts/generate_lockfiles_10_42.sh
+[OK] 11 - arquivo obrigatório: scripts/verify_release_candidate_10_42.py
+[OK] 12 - arquivo obrigatório: scripts/verify_release_candidate_10_42.ps1
+[OK] 13 - arquivo obrigatório: scripts/verify_release_candidate_10_42.sh
+[OK] 14 - arquivo obrigatório: scripts/build_release_candidate_10_42.ps1
+[OK] 15 - arquivo obrigatório: scripts/build_release_candidate_10_42.sh
+[OK] 16 - arquivo obrigatório: .github/workflows/riderx-quality-gate.yml
+[OK] 17 - arquivo obrigatório: .github/workflows/riderx-release-candidate.yml
+[OK] 18 - arquivo obrigatório: artifacts/release_candidate/STAGE_10_42_FUNCTIONAL_BASELINE.sha256
+[OK] 19 - toolchain fixa flutter=3.38.6
+[OK] 20 - toolchain fixa dart=3.10.7
+[OK] 21 - toolchain fixa node=22.16.0
+[OK] 22 - toolchain fixa npm=10.9.2
+[OK] 23 - toolchain fixa java=21
+[OK] 24 - toolchain fixa gradle=8.13
+[OK] 25 - toolchain fixa androidGradlePlugin=8.13.2
+[OK] 26 - toolchain fixa kotlin=2.3.10
+[OK] 27 - toolchain fixa androidNdk=28.2.13676358
+[OK] 28 - toolchain fixa gradleDistributionSha256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78
+[OK] 29 - toolchain fixa gradleWrapperJarSha256=81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f
+[OK] 30 - .fvmrc fixa Flutter 3.38.6
+[OK] 31 - .nvmrc fixa Node 22.16.0
+[OK] 32 - .java-version fixa Java 21
+[OK] 33 - Cliente versionado 1.0.42+46
+[OK] 34 - Motorista versionado 1.0.42+58
+[OK] 35 - Admin versionado 1.0.4
+[OK] 36 - Admin packageManager fixo
+[OK] 37 - Admin Node fixo
+[OK] 38 - Admin npm fixo
+[OK] 39 - Admin possui typecheck
+[OK] 40 - client_app: NDK fixo em gradle.properties
+[OK] 41 - client_app: build lê NDK centralizado
+[OK] 42 - client_app: compileSdk 36
+[OK] 43 - client_app: targetSdk 36
+[OK] 44 - client_app: minSdk 24
+[OK] 45 - client_app: Gradle 8.13
+[OK] 46 - client_app: AGP 8.13.2
+[OK] 47 - client_app: Kotlin 2.3.10
+[OK] 48 - client_app: checksum da distribuição Gradle
+[OK] 49 - driver_app: NDK fixo em gradle.properties
+[OK] 50 - driver_app: build lê NDK centralizado
+[OK] 51 - driver_app: compileSdk 36
+[OK] 52 - driver_app: targetSdk 36
+[OK] 53 - driver_app: minSdk 24
+[OK] 54 - driver_app: Gradle 8.13
+[OK] 55 - driver_app: AGP 8.13.2
+[OK] 56 - driver_app: Kotlin 2.3.10
+[OK] 57 - driver_app: checksum da distribuição Gradle
+[OK] 58 - .gitignore protege .env
+[OK] 59 - .gitignore protege key.properties
+[OK] 60 - .gitignore protege *.jks
+[OK] 61 - .gitignore protege *.keystore
+[OK] 62 - .gitignore protege node_modules/
+[OK] 63 - .gitignore protege build/
+[OK] 64 - .gitignore protege release-output/
+[OK] 65 - .gitignore preserva !**/pubspec.lock
+[OK] 66 - .gitignore preserva !**/package-lock.json
+[OK] 67 - apps/client_app/.env sem service role
+[OK] 68 - apps/client_app/.env sem Stripe secret
+[OK] 69 - apps/client_app/.env sem token Mapbox privado
+[OK] 70 - apps/driver_app/.env sem service role
+[OK] 71 - apps/driver_app/.env sem Stripe secret
+[OK] 72 - apps/driver_app/.env sem token Mapbox privado
+[OK] 73 - apps/admin_panel/.env sem service role
+[OK] 74 - apps/admin_panel/.env sem Stripe secret
+[OK] 75 - apps/admin_panel/.env sem token Mapbox privado
+[OK] 76 - código funcional preservado integralmente
+[OK] 77 - Etapa 10.41 continua válida
+[OK] 78 - Hotfix 10.40.38 continua válido
+[WARN] client_app: wrapper JAR ainda precisa ser atualizado — atual=16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da; execute generate_lockfiles_10_42
+[WARN] driver_app: wrapper JAR ainda precisa ser atualizado — atual=16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da; execute generate_lockfiles_10_42
+[WARN] lockfiles ainda pendentes — execute scripts/generate_lockfiles_10_42.ps1 em ambiente com Flutter e npm públicos
+
+Resultado: 78 aprovadas, 3 avisos, 0 falhas.
+[OK] 01 - arquivo obrigatório: .fvmrc
+[OK] 02 - arquivo obrigatório: .nvmrc
+[OK] 03 - arquivo obrigatório: .java-version
+[OK] 04 - arquivo obrigatório: .gitattributes
+[OK] 05 - arquivo obrigatório: .gitignore
+[OK] 06 - arquivo obrigatório: riderx-toolchain.lock.json
+[OK] 07 - arquivo obrigatório: scripts/check_toolchain_10_42.py
+[OK] 08 - arquivo obrigatório: scripts/prepare_release_env_10_42.py
+[OK] 09 - arquivo obrigatório: scripts/generate_lockfiles_10_42.ps1
+[OK] 10 - arquivo obrigatório: scripts/generate_lockfiles_10_42.sh
+[OK] 11 - arquivo obrigatório: scripts/verify_release_candidate_10_42.py
+[OK] 12 - arquivo obrigatório: scripts/verify_release_candidate_10_42.ps1
+[OK] 13 - arquivo obrigatório: scripts/verify_release_candidate_10_42.sh
+[OK] 14 - arquivo obrigatório: scripts/build_release_candidate_10_42.ps1
+[OK] 15 - arquivo obrigatório: scripts/build_release_candidate_10_42.sh
+[OK] 16 - arquivo obrigatório: .github/workflows/riderx-quality-gate.yml
+[OK] 17 - arquivo obrigatório: .github/workflows/riderx-release-candidate.yml
+[OK] 18 - arquivo obrigatório: artifacts/release_candidate/STAGE_10_42_FUNCTIONAL_BASELINE.sha256
+[OK] 19 - toolchain fixa flutter=3.38.6
+[OK] 20 - toolchain fixa dart=3.10.7
+[OK] 21 - toolchain fixa node=22.16.0
+[OK] 22 - toolchain fixa npm=10.9.2
+[OK] 23 - toolchain fixa java=21
+[OK] 24 - toolchain fixa gradle=8.13
+[OK] 25 - toolchain fixa androidGradlePlugin=8.13.2
+[OK] 26 - toolchain fixa kotlin=2.3.10
+[OK] 27 - toolchain fixa androidNdk=28.2.13676358
+[OK] 28 - toolchain fixa gradleDistributionSha256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78
+[OK] 29 - toolchain fixa gradleWrapperJarSha256=81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f
+[OK] 30 - .fvmrc fixa Flutter 3.38.6
+[OK] 31 - .nvmrc fixa Node 22.16.0
+[OK] 32 - .java-version fixa Java 21
+[OK] 33 - Cliente versionado 1.0.42+46
+[OK] 34 - Motorista versionado 1.0.42+58
+[OK] 35 - Admin versionado 1.0.4
+[OK] 36 - Admin packageManager fixo
+[OK] 37 - Admin Node fixo
+[OK] 38 - Admin npm fixo
+[OK] 39 - Admin possui typecheck
+[OK] 40 - client_app: NDK fixo em gradle.properties
+[OK] 41 - client_app: build lê NDK centralizado
+[OK] 42 - client_app: compileSdk 36
+[OK] 43 - client_app: targetSdk 36
+[OK] 44 - client_app: minSdk 24
+[OK] 45 - client_app: Gradle 8.13
+[OK] 46 - client_app: AGP 8.13.2
+[OK] 47 - client_app: Kotlin 2.3.10
+[OK] 48 - client_app: checksum da distribuição Gradle
+[OK] 49 - driver_app: NDK fixo em gradle.properties
+[OK] 50 - driver_app: build lê NDK centralizado
+[OK] 51 - driver_app: compileSdk 36
+[OK] 52 - driver_app: targetSdk 36
+[OK] 53 - driver_app: minSdk 24
+[OK] 54 - driver_app: Gradle 8.13
+[OK] 55 - driver_app: AGP 8.13.2
+[OK] 56 - driver_app: Kotlin 2.3.10
+[OK] 57 - driver_app: checksum da distribuição Gradle
+[OK] 58 - .gitignore protege .env
+[OK] 59 - .gitignore protege key.properties
+[OK] 60 - .gitignore protege *.jks
+[OK] 61 - .gitignore protege *.keystore
+[OK] 62 - .gitignore protege node_modules/
+[OK] 63 - .gitignore protege build/
+[OK] 64 - .gitignore protege release-output/
+[OK] 65 - .gitignore preserva !**/pubspec.lock
+[OK] 66 - .gitignore preserva !**/package-lock.json
+[OK] 67 - apps/client_app/.env sem service role
+[OK] 68 - apps/client_app/.env sem Stripe secret
+[OK] 69 - apps/client_app/.env sem token Mapbox privado
+[OK] 70 - apps/driver_app/.env sem service role
+[OK] 71 - apps/driver_app/.env sem Stripe secret
+[OK] 72 - apps/driver_app/.env sem token Mapbox privado
+[OK] 73 - apps/admin_panel/.env sem service role
+[OK] 74 - apps/admin_panel/.env sem Stripe secret
+[OK] 75 - apps/admin_panel/.env sem token Mapbox privado
+[OK] 76 - código funcional preservado integralmente
+[OK] 77 - Etapa 10.41 continua válida
+[OK] 78 - Hotfix 10.40.38 continua válido
+[WARN] client_app: wrapper JAR ainda precisa ser atualizado — atual=16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da; execute generate_lockfiles_10_42
+[WARN] driver_app: wrapper JAR ainda precisa ser atualizado — atual=16caeaf66d57a0d1d2087fef6a97efa62de8da69afa5b908f40db35afc4342da; execute generate_lockfiles_10_42
+[WARN] lockfiles ainda pendentes — execute scripts/generate_lockfiles_10_42.ps1 em ambiente com Flutter e npm públicos
+
+Resultado: 78 aprovadas, 3 avisos, 0 falhas.
+Etapa 10.42 validada.

@@ -1,0 +1,3 @@
+# Remover estes caminhos legados caso a Etapa 10.40 seja aplicada manualmente:
+apps/driver_app/android/app/src/main/kotlin/com/example/uber_driver_app/MainActivity.kt
+apps/driver_app/android/app/src/main/kotlin/io/ridex/uber_driver_app/MainActivity.kt

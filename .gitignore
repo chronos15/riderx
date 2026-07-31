@@ -1,0 +1,83 @@
+# Rider X — arquivos locais, credenciais e artefatos de build
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.jks
+*.keystore
+key.properties
+**/google-services.json
+**/GoogleService-Info.plist
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub/
+build/
+**/build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+coverage/
+*.lock.tmp
+
+# Android / iOS local
+**/android/local.properties
+**/android/.gradle/
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/macos/Flutter/ephemeral/
+
+# Node / Vite
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Supabase local
+supabase/.branches/
+supabase/.temp/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local validation / backups
+*.bak
+*.tmp
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Release Candidate 10.42
+!**/pubspec.lock
+!**/package-lock.json
+artifacts/release_candidate/output/
+artifacts/release_candidate/work/
+release-output/
+*.aab.sha256
+*.apk.sha256
+
+# Etapa 10.43 - resultados locais de regressao
+artifacts/regression/*.log
+artifacts/regression/LAST_RUN.json
+artifacts/regression/VALIDATION_RESULT.json
+tests/regression/.env
+
+# Mapbox token local
+apps/driver_app/android/app/src/main/res/values/mapbox_access_token.xml
+
+# Mapbox token local
+apps/driver_app/android/app/src/main/res/values/mapbox_access_token.xml

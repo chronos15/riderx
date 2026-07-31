@@ -1,0 +1,35 @@
+RiderX Hotfix 10.40.32
+======================
+
+Escopo
+- mapa Mapbox real e polyline viaria motorista -> origem -> destino na chamada;
+- aceite nativo por notificacao atomico/idempotente, sem depender de tela/GPS;
+- uma corrida ativa + exatamente uma proxima corrida reservada (queued);
+- cliente B acompanha o trecho restante de A, waypoint quadrado e chegada ate B;
+- promocao de B apos conclusao/cancelamento de A ou confirmacao de pagamento fisico;
+- cancelamento de B sem taxa, sem derrubar A e sem falso evento de promocao;
+- fluxo Mapbox oficial do 10.40.31 preservado, sem rastro.
+
+Supabase
+1. Aplicar: supabase/migrations/035_hotfix_10_40_32_queued_rides_real_offer_map.sql
+2. Publicar Edge Functions:
+   request_ride
+   accept_ride
+   finish_ride
+   cancel_ride
+   confirm_cash_payment
+   confirm_driver_payment
+
+Aplicativos
+- recompilar apps/driver_app;
+- recompilar apps/client_app.
+
+Validacoes executadas no pacote
+- Hotfix 10.40.31: 52 verificacoes estruturais aprovadas;
+- Hotfix 10.40.32: 39 verificacoes estruturais aprovadas;
+- 7 Edge Functions/arquivos TypeScript transpilados sem erro de sintaxe;
+- Kotlin alterado analisado sem erro sintatico (classpath Android/Mapbox nao disponivel no parser isolado);
+- diff sem whitespace invalido.
+
+Limitacao do ambiente de validacao
+- o build Flutter/Gradle completo nao foi concluido neste ambiente: Flutter nao esta instalado e o Gradle Wrapper nao conseguiu baixar a distribuicao por falta de acesso externo.

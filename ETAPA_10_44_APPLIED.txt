@@ -1,0 +1,4 @@
+RiderX Etapa 10.44 — Navegação estável e conservadora
+Versão: 10.44.0
+Aplicada sobre: Etapa 10.43
+Estratégia: mudanças aditivas, sem substituição do pipeline Mapbox existente.

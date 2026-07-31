@@ -1,0 +1,716 @@
+--- a/apps/client_app/.env.example	2026-07-23 14:02:24.000000000 +0000
++++ b/apps/client_app/.env.example	2026-07-24 19:04:15.263873769 +0000
+@@ -25,8 +25,8 @@
+ USE_MAPLIBRE=true
+ 
+ # Estilos vetoriais gratuitos baseados em dados OpenStreetMap.
+-MAPLIBRE_STYLE_LIGHT=https://tiles.openfreemap.org/styles/liberty
+-MAPLIBRE_STYLE_DARK=https://tiles.openfreemap.org/styles/dark
++MAPLIBRE_STYLE_LIGHT=https://tiles.openfreemap.org/styles/bright
++MAPLIBRE_STYLE_DARK=https://tiles.openfreemap.org/styles/fiord
+ 
+ # Ajuste opcional caso outro PNG de veículo não aponte para o norte.
+ MAPLIBRE_VEHICLE_ROTATION_OFFSET=0
+--- a/apps/client_app/android/app/src/main/AndroidManifest.xml	2026-07-24 13:59:34.096331159 +0000
++++ b/apps/client_app/android/app/src/main/AndroidManifest.xml	2026-07-24 19:04:15.263873769 +0000
+@@ -19,6 +19,7 @@
+             android:name=".MainActivity"
+             android:exported="true"
+             android:launchMode="singleTop"
++            android:screenOrientation="portrait"
+             android:taskAffinity=""
+             android:theme="@style/LaunchTheme"
+             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+--- a/apps/client_app/ios/Runner/Info.plist	2026-07-23 14:02:25.000000000 +0000
++++ b/apps/client_app/ios/Runner/Info.plist	2026-07-24 19:04:15.263873769 +0000
+@@ -1,54 +1,49 @@
+-﻿<?xml version="1.0" encoding="UTF-8"?>
+-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+-<plist version="1.0">
+-<dict>
+-	<key>CFBundleDevelopmentRegion</key>
+-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+-	<key>CFBundleDisplayName</key>
+-	<string>Rider X</string>
+-	<key>CFBundleExecutable</key>
+-	<string>$(EXECUTABLE_NAME)</string>
+-	<key>CFBundleIdentifier</key>
+-	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+-	<key>CFBundleInfoDictionaryVersion</key>
+-	<string>6.0</string>
+-	<key>CFBundleName</key>
+-	<string>Rider X</string>
+-	<key>CFBundlePackageType</key>
+-	<string>APPL</string>
+-	<key>CFBundleShortVersionString</key>
+-	<string>$(FLUTTER_BUILD_NAME)</string>
+-	<key>CFBundleSignature</key>
+-	<string>????</string>
+-	<key>CFBundleVersion</key>
+-	<string>$(FLUTTER_BUILD_NUMBER)</string>
+-	<key>LSRequiresIPhoneOS</key>
+-	<true/>
+-	<key>UILaunchStoryboardName</key>
+-	<string>LaunchScreen</string>
+-	<key>UIMainStoryboardFile</key>
+-	<string>Main</string>
+-	<key>UISupportedInterfaceOrientations</key>
+-	<array>
+-		<string>UIInterfaceOrientationPortrait</string>
+-		<string>UIInterfaceOrientationLandscapeLeft</string>
+-		<string>UIInterfaceOrientationLandscapeRight</string>
+-	</array>
+-	<key>UISupportedInterfaceOrientations~ipad</key>
+-	<array>
+-		<string>UIInterfaceOrientationPortrait</string>
+-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+-		<string>UIInterfaceOrientationLandscapeLeft</string>
+-		<string>UIInterfaceOrientationLandscapeRight</string>
+-	</array>
+-	<key>CADisableMinimumFrameDurationOnPhone</key>
+-	<true/>
+-	<key>UIApplicationSupportsIndirectInputEvents</key>
+-	<true/>
++﻿<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>CFBundleDevelopmentRegion</key>
++	<string>$(DEVELOPMENT_LANGUAGE)</string>
++	<key>CFBundleDisplayName</key>
++	<string>Rider X</string>
++	<key>CFBundleExecutable</key>
++	<string>$(EXECUTABLE_NAME)</string>
++	<key>CFBundleIdentifier</key>
++	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
++	<key>CFBundleInfoDictionaryVersion</key>
++	<string>6.0</string>
++	<key>CFBundleName</key>
++	<string>Rider X</string>
++	<key>CFBundlePackageType</key>
++	<string>APPL</string>
++	<key>CFBundleShortVersionString</key>
++	<string>$(FLUTTER_BUILD_NAME)</string>
++	<key>CFBundleSignature</key>
++	<string>????</string>
++	<key>CFBundleVersion</key>
++	<string>$(FLUTTER_BUILD_NUMBER)</string>
++	<key>LSRequiresIPhoneOS</key>
++	<true/>
++	<key>UILaunchStoryboardName</key>
++	<string>LaunchScreen</string>
++	<key>UIMainStoryboardFile</key>
++	<string>Main</string>
++	<key>UISupportedInterfaceOrientations</key>
++	<array>
++		<string>UIInterfaceOrientationPortrait</string>
++	</array>
++	<key>UISupportedInterfaceOrientations~ipad</key>
++	<array>
++		<string>UIInterfaceOrientationPortrait</string>
++	</array>
++	<key>CADisableMinimumFrameDurationOnPhone</key>
++	<true/>
++	<key>UIApplicationSupportsIndirectInputEvents</key>
++	<true/>
+ 	<key>NSSupportsLiveActivities</key>
+ 	<true/>
+ 	<key>NSSupportsFrequentLiveActivityUpdates</key>
+-	<true/>
++	<true/>
+ 	<key>CFBundleURLTypes</key>
+ 	<array>
+ 		<dict>
+@@ -57,8 +52,8 @@
+ 			<key>CFBundleURLSchemes</key>
+ 			<array><string>riderx</string></array>
+ 		</dict>
+-	</array>
+-</dict>
+-</plist>
+-
+-
++	</array>
++</dict>
++</plist>
++
++
+--- a/apps/client_app/lib/core/config/app_env.dart	2026-07-23 14:02:26.000000000 +0000
++++ b/apps/client_app/lib/core/config/app_env.dart	2026-07-24 19:04:15.263873769 +0000
+@@ -36,16 +36,23 @@
+ 
+   static String get mapLibreStyleLight {
+     final value = (dotenv.env['MAPLIBRE_STYLE_LIGHT'] ?? '').trim();
+-    return value.isEmpty
+-        ? 'https://tiles.openfreemap.org/styles/liberty'
+-        : value;
++    // Bright exibe mais nomes de vias, bairros, comércios e pontos de referência.
++    // Projetos que ainda usam o antigo padrão Liberty migram automaticamente.
++    if (value.isEmpty ||
++        value == 'https://tiles.openfreemap.org/styles/liberty') {
++      return 'https://tiles.openfreemap.org/styles/bright';
++    }
++    return value;
+   }
+ 
+   static String get mapLibreStyleDark {
+     final value = (dotenv.env['MAPLIBRE_STYLE_DARK'] ?? '').trim();
+-    return value.isEmpty
+-        ? 'https://tiles.openfreemap.org/styles/dark'
+-        : value;
++    // Fiord mantém contraste noturno, mas preserva mais POIs do que o Dark básico.
++    if (value.isEmpty ||
++        value == 'https://tiles.openfreemap.org/styles/dark') {
++      return 'https://tiles.openfreemap.org/styles/fiord';
++    }
++    return value;
+   }
+ 
+   static double get mapLibreVehicleRotationOffset =>
+--- a/apps/client_app/lib/main.dart	2026-07-23 14:02:26.000000000 +0000
++++ b/apps/client_app/lib/main.dart	2026-07-24 19:04:15.263873769 +0000
+@@ -1,4 +1,5 @@
+ import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
+ import 'package:flutter_dotenv/flutter_dotenv.dart';
+ import 'package:provider/provider.dart';
+ import 'app.dart';
+@@ -14,6 +15,9 @@
+ 
+ Future<void> main() async {
+   WidgetsFlutterBinding.ensureInitialized();
++  await SystemChrome.setPreferredOrientations(const [
++    DeviceOrientation.portraitUp,
++  ]);
+   await dotenv.load(fileName: '.env');
+   if (!AppEnv.useMapLibre) {
+     await ensureGoogleMapsWeb(AppEnv.googleMapsApiKey);
+--- a/apps/client_app/lib/widgets/google_app_map_view.dart	2026-07-24 16:23:39.444114855 +0000
++++ b/apps/client_app/lib/widgets/google_app_map_view.dart	2026-07-24 19:05:09.683872407 +0000
+@@ -389,6 +389,7 @@
+           tiltGesturesEnabled: widget.navigationMode,
+           rotateGesturesEnabled: true,
+           zoomGesturesEnabled: true,
++          minMaxZoomPreference: const MinMaxZoomPreference(3.0, 19.0),
+           markers: markers,
+           polylines: polylines,
+           padding: EdgeInsets.only(
+--- a/apps/client_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 16:23:39.444114855 +0000
++++ b/apps/client_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 19:06:26.355870489 +0000
+@@ -99,7 +99,6 @@
+   final Map<String, double> _fleetTargetBearings = {};
+ 
+   double _cameraBearing = 0;
+-  double _currentZoom = 15.5;
+   bool _imagesLoaded = false;
+   gmaps.LatLng? _lastCameraTarget;
+   double? _lastCameraBearing;
+@@ -366,13 +365,13 @@
+           key: ValueKey('maplibre-${isDark ? 'dark' : 'light'}-$style'),
+           styleString: style,
+           initialCameraPosition: initial,
++          minMaxZoomPreference: const ml.MinMaxZoomPreference(3.0, 19.0),
+           onMapCreated: (controller) {
+             _controller = controller;
+           },
+           onStyleLoadedCallback: _onStyleLoaded,
+           onCameraMove: (position) {
+             _cameraBearing = position.bearing;
+-            _currentZoom = position.zoom;
+             if (widget.pickingMode) {
+               widget.onCameraMove?.call(_fromMl(position.target));
+             }
+@@ -470,6 +469,11 @@
+       await controller.setSymbolIconIgnorePlacement(true);
+       await controller.setSymbolTextAllowOverlap(true);
+       await controller.setSymbolTextIgnorePlacement(true);
++      try {
++        await controller.setMapLanguage('pt');
++      } catch (_) {
++        // Mantém os rótulos fornecidos pelo estilo quando não houver pt-BR.
++      }
+     }
+     _imagesLoaded = false;
+     _routeShadow = null;
+@@ -704,18 +708,10 @@
+     );
+   }
+ 
+-  double get _vehicleIconSize {
+-    if (_currentZoom >= 18) return 1.02;
+-    if (_currentZoom >= 16) return .94;
+-    if (_currentZoom >= 14) return .86;
+-    return .76;
+-  }
++  // Tamanho fixo em tela para o motorista não desaparecer ao afastar o zoom.
++  double get _vehicleIconSize => widget.navigationMode ? 1.06 : .94;
+ 
+-  double get _fleetIconSize {
+-    if (_currentZoom >= 17) return .76;
+-    if (_currentZoom >= 15) return .68;
+-    return .60;
+-  }
++  double get _fleetIconSize => .72;
+ 
+   gmaps.LatLng? _snapMainVehicle(gmaps.LatLng? position) {
+     if (position == null) return null;
+--- a/apps/client_app/pubspec.yaml	2026-07-24 17:02:31.592056505 +0000
++++ b/apps/client_app/pubspec.yaml	2026-07-24 19:04:15.263873769 +0000
+@@ -1,7 +1,7 @@
+ name: uber_client_app
+ description: App Cliente Rider X - Etapa 10.20 Stripe exclusivo e pagamentos online pré-pagos
+ publish_to: 'none'
+-version: 1.0.17+32
++version: 1.0.18+33
+ 
+ environment:
+   sdk: '>=3.4.0 <4.0.0'
+--- a/apps/driver_app/.env.example	2026-07-23 14:02:27.000000000 +0000
++++ b/apps/driver_app/.env.example	2026-07-24 19:04:15.263873769 +0000
+@@ -22,8 +22,8 @@
+ USE_MAPLIBRE=true
+ 
+ # Estilos vetoriais gratuitos baseados em dados OpenStreetMap.
+-MAPLIBRE_STYLE_LIGHT=https://tiles.openfreemap.org/styles/liberty
+-MAPLIBRE_STYLE_DARK=https://tiles.openfreemap.org/styles/dark
++MAPLIBRE_STYLE_LIGHT=https://tiles.openfreemap.org/styles/bright
++MAPLIBRE_STYLE_DARK=https://tiles.openfreemap.org/styles/fiord
+ 
+ # Ajuste opcional caso outro PNG de veículo não aponte para o norte.
+ MAPLIBRE_VEHICLE_ROTATION_OFFSET=0
+--- a/apps/driver_app/android/app/src/main/AndroidManifest.xml	2026-07-24 17:02:19.372056811 +0000
++++ b/apps/driver_app/android/app/src/main/AndroidManifest.xml	2026-07-24 19:04:15.263873769 +0000
+@@ -7,6 +7,7 @@
+             android:name=".MainActivity"
+             android:exported="true"
+             android:launchMode="singleTop"
++            android:screenOrientation="portrait"
+             android:taskAffinity=""
+             android:theme="@style/LaunchTheme"
+             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+--- a/apps/driver_app/ios/Runner/Info.plist	2026-07-24 17:02:19.372056811 +0000
++++ b/apps/driver_app/ios/Runner/Info.plist	2026-07-24 19:04:15.263873769 +0000
+@@ -42,15 +42,10 @@
+ 	<key>UISupportedInterfaceOrientations</key>
+ 	<array>
+ 		<string>UIInterfaceOrientationPortrait</string>
+-		<string>UIInterfaceOrientationLandscapeLeft</string>
+-		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
+ 	<key>UISupportedInterfaceOrientations~ipad</key>
+ 	<array>
+ 		<string>UIInterfaceOrientationPortrait</string>
+-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+-		<string>UIInterfaceOrientationLandscapeLeft</string>
+-		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
+ 	<key>CADisableMinimumFrameDurationOnPhone</key>
+ 	<true/>
+--- a/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-24 18:48:39.623897178 +0000
++++ b/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-24 19:04:15.263873769 +0000
+@@ -1024,7 +1024,7 @@
+   void _startCompassLoop() {
+     if (_compassSubscription != null) return;
+     _compassSubscription = FlutterCompass.events?.listen((event) {
+-      final raw = event.headingForCameraMode ?? event.heading;
++      final raw = event.heading ?? event.headingForCameraMode;
+       if (raw == null || !raw.isFinite) return;
+       final normalized = ((raw % 360) + 360) % 360;
+       final previous = deviceHeading ?? vehicleBearing;
+@@ -1032,10 +1032,10 @@
+       if (difference < 1.1) return;
+ 
+       final amount = difference > 65
+-          ? .18
++          ? .34
+           : difference > 25
+-              ? .14
+-              : .10;
++              ? .27
++              : .20;
+       deviceHeading = LiveRouteTracker.interpolateBearing(
+         previous,
+         normalized,
+@@ -1044,7 +1044,7 @@
+ 
+       final now = DateTime.now();
+       if (_lastCompassNotificationAt == null ||
+-          now.difference(_lastCompassNotificationAt!).inMilliseconds >= 90) {
++          now.difference(_lastCompassNotificationAt!).inMilliseconds >= 55) {
+         _lastCompassNotificationAt = now;
+         notifyListeners();
+         if (online && activeRide != null && _queuedPosition != null) {
+--- a/apps/driver_app/lib/core/config/app_env.dart	2026-07-23 14:02:29.000000000 +0000
++++ b/apps/driver_app/lib/core/config/app_env.dart	2026-07-24 19:04:15.263873769 +0000
+@@ -30,16 +30,23 @@
+ 
+   static String get mapLibreStyleLight {
+     final value = (dotenv.env['MAPLIBRE_STYLE_LIGHT'] ?? '').trim();
+-    return value.isEmpty
+-        ? 'https://tiles.openfreemap.org/styles/liberty'
+-        : value;
++    // Bright exibe mais nomes de vias, bairros, comércios e pontos de referência.
++    // Projetos que ainda usam o antigo padrão Liberty migram automaticamente.
++    if (value.isEmpty ||
++        value == 'https://tiles.openfreemap.org/styles/liberty') {
++      return 'https://tiles.openfreemap.org/styles/bright';
++    }
++    return value;
+   }
+ 
+   static String get mapLibreStyleDark {
+     final value = (dotenv.env['MAPLIBRE_STYLE_DARK'] ?? '').trim();
+-    return value.isEmpty
+-        ? 'https://tiles.openfreemap.org/styles/dark'
+-        : value;
++    // Fiord mantém contraste noturno, mas preserva mais POIs do que o Dark básico.
++    if (value.isEmpty ||
++        value == 'https://tiles.openfreemap.org/styles/dark') {
++      return 'https://tiles.openfreemap.org/styles/fiord';
++    }
++    return value;
+   }
+ 
+   static double get mapLibreVehicleRotationOffset =>
+--- a/apps/driver_app/lib/main.dart	2026-07-23 14:02:28.000000000 +0000
++++ b/apps/driver_app/lib/main.dart	2026-07-24 19:04:15.263873769 +0000
+@@ -1,4 +1,5 @@
+ import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
+ import 'package:flutter_dotenv/flutter_dotenv.dart';
+ import 'package:provider/provider.dart';
+ import 'app.dart';
+@@ -14,6 +15,9 @@
+ 
+ Future<void> main() async {
+   WidgetsFlutterBinding.ensureInitialized();
++  await SystemChrome.setPreferredOrientations(const [
++    DeviceOrientation.portraitUp,
++  ]);
+   await dotenv.load(fileName: '.env');
+   if (!AppEnv.useMapLibre) {
+     await ensureGoogleMapsWeb(AppEnv.googleMapsApiKey);
+--- a/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-24 18:33:29.067919960 +0000
++++ b/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-24 19:04:15.263873769 +0000
+@@ -207,6 +207,7 @@
+                   ? null
+                   : controller.currentPosition?.toLatLng(),
+               vehicleBearing: controller.navigationBearing,
++              navigationCameraBearing: controller.vehicleBearing,
+               vehicleSpeedMps: controller.currentSpeedMps ?? 0,
+               showVehicleMarker: ride != null && controller.currentPosition != null,
+               animateVehiclePreview: false,
+--- a/apps/driver_app/lib/widgets/app_map_view.dart	2026-07-24 16:13:55.356129468 +0000
++++ b/apps/driver_app/lib/widgets/app_map_view.dart	2026-07-24 19:04:15.263873769 +0000
+@@ -20,6 +20,7 @@
+   final double bottomPadding;
+   final LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double? navigationCameraBearing;
+   final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+@@ -45,6 +46,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.navigationCameraBearing,
+     this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+@@ -74,6 +76,7 @@
+         bottomPadding: bottomPadding,
+         vehiclePosition: vehiclePosition,
+         vehicleBearing: vehicleBearing,
++        navigationCameraBearing: navigationCameraBearing,
+         vehicleSpeedMps: vehicleSpeedMps,
+         showVehicleMarker: showVehicleMarker,
+         animateVehiclePreview: animateVehiclePreview,
+--- a/apps/driver_app/lib/widgets/google_app_map_view.dart	2026-07-24 16:23:39.444114855 +0000
++++ b/apps/driver_app/lib/widgets/google_app_map_view.dart	2026-07-24 19:05:09.683872407 +0000
+@@ -393,6 +393,7 @@
+           tiltGesturesEnabled: widget.navigationMode,
+           rotateGesturesEnabled: true,
+           zoomGesturesEnabled: true,
++          minMaxZoomPreference: const MinMaxZoomPreference(3.0, 19.0),
+           markers: markers,
+           polylines: polylines,
+           padding: EdgeInsets.only(
+--- a/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 18:24:37.475933261 +0000
++++ b/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-24 19:06:26.355870489 +0000
+@@ -26,6 +26,7 @@
+   final double bottomPadding;
+   final gmaps.LatLng? vehiclePosition;
+   final double? vehicleBearing;
++  final double? navigationCameraBearing;
+   final double vehicleSpeedMps;
+   final bool showVehicleMarker;
+   final bool animateVehiclePreview;
+@@ -51,6 +52,7 @@
+     this.bottomPadding = 250,
+     this.vehiclePosition,
+     this.vehicleBearing,
++    this.navigationCameraBearing,
+     this.vehicleSpeedMps = 0,
+     this.showVehicleMarker = false,
+     this.animateVehiclePreview = false,
+@@ -99,7 +101,6 @@
+   final Map<String, double> _fleetTargetBearings = {};
+ 
+   double _cameraBearing = 0;
+-  double _currentZoom = 15.5;
+   bool _imagesLoaded = false;
+   gmaps.LatLng? _lastCameraTarget;
+   double? _lastCameraBearing;
+@@ -331,7 +332,7 @@
+         : now.difference(_lastVehicleTargetAt!).inMilliseconds;
+     _lastVehicleTargetAt = now;
+     final durationMs = bearingOnly
+-        ? 460
++        ? 180
+         : (sampleInterval + 140).clamp(760, 1280).toInt();
+ 
+     _movementFrom = from;
+@@ -435,13 +436,13 @@
+           key: ValueKey('maplibre-${isDark ? 'dark' : 'light'}-$style'),
+           styleString: style,
+           initialCameraPosition: initial,
++          minMaxZoomPreference: const ml.MinMaxZoomPreference(3.0, 19.0),
+           onMapCreated: (controller) {
+             _controller = controller;
+           },
+           onStyleLoadedCallback: _onStyleLoaded,
+           onCameraMove: (position) {
+             _cameraBearing = position.bearing;
+-            _currentZoom = position.zoom;
+             if (widget.pickingMode) {
+               widget.onCameraMove?.call(_fromMl(position.target));
+             }
+@@ -596,6 +597,11 @@
+       await controller.setSymbolIconIgnorePlacement(true);
+       await controller.setSymbolTextAllowOverlap(true);
+       await controller.setSymbolTextIgnorePlacement(true);
++      try {
++        await controller.setMapLanguage('pt');
++      } catch (_) {
++        // Alguns estilos não possuem nomes localizados; mantém o nome padrão.
++      }
+     }
+     _imagesLoaded = false;
+     _routeShadow = null;
+@@ -830,18 +836,11 @@
+     );
+   }
+ 
+-  double get _vehicleIconSize {
+-    if (_currentZoom >= 18) return 1.02;
+-    if (_currentZoom >= 16) return .94;
+-    if (_currentZoom >= 14) return .86;
+-    return .76;
+-  }
++  // Tamanho em tela: não diminui quando o usuário afasta o zoom.
++  // O limite de zoom evita tanto um carro minúsculo quanto um mapa exageradamente próximo.
++  double get _vehicleIconSize => widget.navigationMode ? 1.10 : .96;
+ 
+-  double get _fleetIconSize {
+-    if (_currentZoom >= 17) return .76;
+-    if (_currentZoom >= 15) return .68;
+-    return .60;
+-  }
++  double get _fleetIconSize => .72;
+ 
+   gmaps.LatLng? _snapMainVehicle(gmaps.LatLng? position) {
+     if (position == null) return null;
+@@ -902,8 +901,9 @@
+         (widget.routePoints.isNotEmpty ? widget.routePoints.first : null) ??
+         widget.destination ??
+         const gmaps.LatLng(-16.44155, -51.117812);
+-    final bearing =
+-        widget.navigationMode ? (widget.vehicleBearing ?? 0) : 0.0;
++    final bearing = widget.navigationMode
++        ? (widget.navigationCameraBearing ?? widget.vehicleBearing ?? 0)
++        : 0.0;
+     return ml.CameraPosition(
+       target: _toMl(target),
+       zoom: widget.navigationMode ? widget.navigationZoom : 15.5,
+@@ -1019,10 +1019,12 @@
+     final moving = widget.vehicleSpeedMps >= .9 ||
+         (_movementAnimation.isAnimating && animationDistance >= 2.0);
+ 
+-    // O heading vem do magnetômetro do aparelho quando disponível. Assim o
+-    // veículo e a câmera apontam para a direção física do celular, sem serem
+-    // puxados prematuramente para a próxima curva da polyline.
+-    final desiredBearing = _normalizeBearing(_displayVehicleBearing);
++    // A câmera usa o heading estável do deslocamento/GPS. O ícone do veículo
++    // continua usando o magnetômetro do aparelho, então pode virar primeiro e
++    // a câmera acompanha de forma progressiva, sem saltos ou giros bruscos.
++    final desiredBearing = _normalizeBearing(
++      widget.navigationCameraBearing ?? _displayVehicleBearing,
++    );
+     final lookAheadMeters = moving
+         ? (10 + widget.vehicleSpeedMps * 1.15).clamp(12.0, 20.0).toDouble()
+         : 6.0;
+--- a/apps/driver_app/pubspec.yaml	2026-07-24 18:48:39.623897178 +0000
++++ b/apps/driver_app/pubspec.yaml	2026-07-24 19:04:15.263873769 +0000
+@@ -1,7 +1,7 @@
+ name: uber_driver_app
+-description: App Motorista Rider X - Hotfix 10.22 com navegação MapLibre guiada
++description: App Motorista Rider X - Hotfix 10.23 portrait, orientação e mapa detalhado
+ publish_to: 'none'
+-version: 1.0.6+21
++version: 1.0.7+22
+ 
+ environment:
+   sdk: '>=3.4.0 <4.0.0'
+--- a/README_HOTFIX_ETAPA_10_23_PORTRAIT_ORIENTACAO_POI.md	2026-07-24 11:31:14.456553825 +0000
++++ b/README_HOTFIX_ETAPA_10_23_PORTRAIT_ORIENTACAO_POI.md	2026-07-24 19:07:06.279869490 +0000
+@@ -0,0 +1,89 @@
++# Rider X — Hotfix 10.23
++
++Este hotfix consolida os ajustes de orientação dos aplicativos e da navegação MapLibre.
++
++## Alterações
++
++### Aplicativos somente em portrait
++
++- Cliente e Motorista são bloqueados em `portraitUp` no Flutter.
++- Android usa `android:screenOrientation="portrait"`.
++- iPhone e iPad expõem apenas `UIInterfaceOrientationPortrait`.
++- O manifesto web permanece em `portrait-primary`.
++
++### Veículo e câmera
++
++- O ícone principal usa o heading do magnetômetro do aparelho.
++- A câmera usa o heading mais estável do deslocamento/GPS.
++- Ao fazer uma curva, o veículo gira primeiro e a câmera acompanha progressivamente.
++- A animação de rotação exclusiva do ícone foi reduzida para 180 ms.
++- O heading padrão do aparelho (`event.heading`) é priorizado, adequado ao app travado em portrait.
++- `headingForCameraMode` permanece como fallback.
++
++### Tamanho e zoom
++
++- O veículo não diminui mais conforme o usuário afasta o mapa.
++- Tamanho do veículo principal é fixo em tela.
++- Veículos próximos também possuem tamanho mínimo fixo.
++- Zoom permitido entre 3 e 19 no MapLibre e no Google Maps.
++
++### Mais detalhes e pontos de referência
++
++- Tema claro migra automaticamente de `Liberty` para `Bright`.
++- Tema escuro migra automaticamente de `Dark` para `Fiord`.
++- Rótulos são solicitados em português pelo MapLibre.
++- Bright/Fiord priorizam maior densidade de ruas, bairros, serviços e POIs presentes no OpenStreetMap.
++- Configurações personalizadas diferentes dos antigos padrões continuam respeitadas.
++
++Os estabelecimentos exibidos dependem dos dados existentes no OpenStreetMap. Empresas e pontos ainda não mapeados no OSM não podem ser inventados pelo estilo visual.
++
++## Versões
++
++- Cliente: `1.0.18+33`
++- Motorista: `1.0.7+22`
++- Backend e banco: sem alteração
++
++## Como aplicar
++
++Extraia o patch sobre o Hotfix 10.22.1 e execute na raiz:
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\run_hotfix_10_23_portrait_map.ps1
++```
++
++Executar o Motorista:
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\run_hotfix_10_23_portrait_map.ps1 `
++  -FlutterAction driver
++```
++
++Executar o Cliente:
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\run_hotfix_10_23_portrait_map.ps1 `
++  -FlutterAction client
++```
++
++Gerar os dois APKs:
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\run_hotfix_10_23_portrait_map.ps1 `
++  -FlutterAction apk
++```
++
++Não é necessário executar `supabase db push` ou publicar Edge Functions.
++
++## Teste recomendado
++
++1. Abra ambos os apps e gire fisicamente o celular; a interface deve continuar em portrait.
++2. No Motorista, inicie a navegação e gire o aparelho no suporte.
++3. Confirme que o veículo acompanha a direção do aparelho e a câmera gira depois, suavemente.
++4. Afaste o mapa até o limite; o veículo deve continuar legível.
++5. Aproxime o mapa; o zoom deve parar em 19.
++6. Confirme a presença de mais nomes de vias, bairros, postos, mercados e outros POIs.
++7. Alterne entre tema claro e escuro para validar Bright e Fiord.
+--- a/scripts/run_hotfix_10_23_portrait_map.ps1	2026-07-24 11:31:14.456553825 +0000
++++ b/scripts/run_hotfix_10_23_portrait_map.ps1	2026-07-24 19:07:06.279869490 +0000
+@@ -0,0 +1,57 @@
++param(
++  [ValidateSet("none", "client", "driver", "apk")]
++  [string]$FlutterAction = "none"
++)
++
++$ErrorActionPreference = "Stop"
++$Root = Split-Path -Parent $PSScriptRoot
++Set-Location $Root
++
++function Invoke-FlutterCommand {
++  param(
++    [Parameter(Mandatory = $true)][string]$AppPath,
++    [Parameter(Mandatory = $true)][string[]]$Arguments
++  )
++
++  Push-Location (Join-Path $Root $AppPath)
++  try {
++    if (Get-Command fvm -ErrorAction SilentlyContinue) {
++      & fvm flutter @Arguments
++    } elseif (Get-Command flutter -ErrorAction SilentlyContinue) {
++      & flutter @Arguments
++    } else {
++      throw "Flutter/FVM não encontrado no PATH."
++    }
++
++    if ($LASTEXITCODE -ne 0) {
++      throw "Flutter falhou em ${AppPath}: $($Arguments -join ' ')"
++    }
++  }
++  finally {
++    Pop-Location
++  }
++}
++
++Write-Host "Preparando app Cliente..." -ForegroundColor Cyan
++Invoke-FlutterCommand -AppPath "apps/client_app" -Arguments @("clean")
++Invoke-FlutterCommand -AppPath "apps/client_app" -Arguments @("pub", "get")
++
++Write-Host "Preparando app Motorista..." -ForegroundColor Cyan
++Invoke-FlutterCommand -AppPath "apps/driver_app" -Arguments @("clean")
++Invoke-FlutterCommand -AppPath "apps/driver_app" -Arguments @("pub", "get")
++
++switch ($FlutterAction) {
++  "client" {
++    Invoke-FlutterCommand -AppPath "apps/client_app" -Arguments @("run")
++  }
++  "driver" {
++    Invoke-FlutterCommand -AppPath "apps/driver_app" -Arguments @("run")
++  }
++  "apk" {
++    Invoke-FlutterCommand -AppPath "apps/client_app" -Arguments @("build", "apk", "--release")
++    Invoke-FlutterCommand -AppPath "apps/driver_app" -Arguments @("build", "apk", "--release")
++  }
++  default {
++    Write-Host "Dependências atualizadas. Use -FlutterAction client, driver ou apk quando necessário." -ForegroundColor Green
++  }
++}

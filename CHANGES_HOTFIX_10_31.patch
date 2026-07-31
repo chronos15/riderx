@@ -1,0 +1,234 @@
+diff -ruN /mnt/data/riderx_10_30_base/riderx_work/README_HOTFIX_ETAPA_10_31_HEADING_VEICULO_MAPLIBRE.md /mnt/data/riderx_10_30_work/riderx_work/README_HOTFIX_ETAPA_10_31_HEADING_VEICULO_MAPLIBRE.md
+--- /mnt/data/riderx_10_30_base/riderx_work/README_HOTFIX_ETAPA_10_31_HEADING_VEICULO_MAPLIBRE.md	1970-01-01 00:00:00.000000000 +0000
++++ /mnt/data/riderx_10_30_work/riderx_work/README_HOTFIX_ETAPA_10_31_HEADING_VEICULO_MAPLIBRE.md	2026-07-25 00:21:11.204593906 +0000
+@@ -0,0 +1,37 @@
++# RiderX — Hotfix 10.31
++
++## Heading real do veículo no MapLibre
++
++Este hotfix corrige o ícone do carro que permanecia visualmente fixo mesmo quando o motorista mudava de direção.
++
++### Causa
++
++No corredor da rota, o `MapLibreAppMapView` substituía a rotação real por um valor fixo. Além disso, o cálculo do bearing dependia muito de uma única amostra de GPS, que pode chegar curta, atrasada ou congelada em alguns aparelhos.
++
++### Alterações
++
++- O símbolo do veículo usa sempre o bearing real suavizado.
++- A rotação compensa o bearing da câmera, mantendo o veículo alinhado ao rumo geográfico.
++- O snap na polyline continua afetando apenas a posição, nunca mais bloqueia a rotação.
++- O bearing por deslocamento usa uma âncora acumulada de 2,2 m.
++- Divergências grandes entre course do GPS e deslocamento real priorizam o deslocamento.
++- Curvas recebem suavização adaptativa, sem saltar de 359° para 0°.
++- Em movimento, o ícone segue o rumo do veículo.
++- Parado e fora da navegação, o ícone ainda pode seguir o magnetómetro do aparelho.
++- Após rotação manual do mapa, o símbolo é atualizado uma única vez no `onCameraIdle`, sem voltar a causar flicker.
++
++### Arquivos alterados
++
++- `apps/driver_app/lib/widgets/maplibre_app_map_view.dart`
++- `apps/driver_app/lib/controllers/driver_controller.dart`
++- `apps/driver_app/lib/views/home/driver_operation_page.dart`
++
++### Executar
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\run_hotfix_10_31_vehicle_heading.ps1 `
++  -Action run
++```
++
++Não usa FVM. Não requer alterações no Supabase, banco ou Edge Functions.
+diff -ruN /mnt/data/riderx_10_30_base/riderx_work/apps/driver_app/lib/controllers/driver_controller.dart /mnt/data/riderx_10_30_work/riderx_work/apps/driver_app/lib/controllers/driver_controller.dart
+--- /mnt/data/riderx_10_30_base/riderx_work/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-24 23:45:49.000000000 +0000
++++ /mnt/data/riderx_10_30_work/riderx_work/apps/driver_app/lib/controllers/driver_controller.dart	2026-07-25 00:20:14.520591856 +0000
+@@ -27,6 +27,7 @@
+   bool _locationUploadInFlight = false;
+   Position? _queuedPosition;
+   Position? _lastAcceptedPosition;
++  LatLng? _vehicleBearingAnchor;
+   Position? _lastUploadedPosition;
+   DateTime? _lastAcceptedPositionAt;
+   Timer? _offersTimer;
+@@ -468,24 +469,66 @@
+       position,
+       previousAddress: currentPosition?.address,
+     );
+-    final hasReliableHeading = position.heading.isFinite &&
++    final currentLatLng = LatLng(position.latitude, position.longitude);
++    final bearingAnchor = _vehicleBearingAnchor ??
++        (previous == null
++            ? null
++            : LatLng(previous.latitude, previous.longitude));
++    final bearingAnchorDistance = bearingAnchor == null
++        ? 0.0
++        : LiveRouteTracker.distanceMeters(bearingAnchor, currentLatLng);
++    final movementBearing = bearingAnchor != null &&
++            bearingAnchorDistance >= 2.2 &&
++            elapsedMilliseconds > 0
++        ? LiveRouteTracker.bearing(bearingAnchor, currentLatLng)
++        : null;
++
++    if (_vehicleBearingAnchor == null || movementBearing != null) {
++      _vehicleBearingAnchor = currentLatLng;
++    }
++
++    final hasGpsCourse = position.heading.isFinite &&
+         position.heading >= 0 &&
+-        position.speed >= 1.4;
+-    final hasReliableMovement =
+-        previous != null && movementDistance >= 4.0 && elapsedMilliseconds > 0;
+-    final rawBearing = hasReliableHeading
+-        ? position.heading
+-        : hasReliableMovement
+-            ? LiveRouteTracker.bearing(
+-                LatLng(previous.latitude, previous.longitude),
+-                LatLng(position.latitude, position.longitude),
+-              )
+-            : vehicleBearing;
++        position.speed >= 1.2;
++    final gpsCourse = hasGpsCourse
++        ? ((position.heading % 360) + 360) % 360
++        : null;
++
++    // Em alguns aparelhos o course do GPS chega congelado ou atrasado. O rumo
++    // calculado pelo deslocamento acumulado é priorizado quando há divergência
++    // relevante, fazendo o carro realmente apontar para onde está andando.
++    final double rawBearing;
++    if (movementBearing != null && gpsCourse != null) {
++      final disagreement = LiveRouteTracker.bearingDistance(
++        movementBearing,
++        gpsCourse,
++      );
++      rawBearing = disagreement <= 38
++          ? LiveRouteTracker.interpolateBearing(
++              movementBearing,
++              gpsCourse,
++              .28,
++            )
++          : movementBearing;
++    } else {
++      rawBearing = movementBearing ?? gpsCourse ?? vehicleBearing;
++    }
+ 
++    final bearingChange = LiveRouteTracker.bearingDistance(
++      vehicleBearing,
++      rawBearing,
++    );
++    final bearingSmoothing = previous == null
++        ? 1.0
++        : bearingChange >= 75
++            ? .52
++            : bearingChange >= 35
++                ? .40
++                : .30;
+     vehicleBearing = LiveRouteTracker.interpolateBearing(
+       vehicleBearing,
+       rawBearing,
+-      previous == null ? 1 : (hasReliableHeading ? .30 : .24),
++      bearingSmoothing,
+     );
+     currentPosition = point;
+     currentAccuracyMeters = accuracy;
+@@ -1092,6 +1135,7 @@
+     _locationUploadTimer?.cancel();
+     _locationUploadTimer = null;
+     _queuedPosition = null;
++    _vehicleBearingAnchor = null;
+     _stopCompassLoop();
+   }
+ 
+diff -ruN /mnt/data/riderx_10_30_base/riderx_work/apps/driver_app/lib/views/home/driver_operation_page.dart /mnt/data/riderx_10_30_work/riderx_work/apps/driver_app/lib/views/home/driver_operation_page.dart
+--- /mnt/data/riderx_10_30_base/riderx_work/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-24 23:46:20.000000000 +0000
++++ /mnt/data/riderx_10_30_work/riderx_work/apps/driver_app/lib/views/home/driver_operation_page.dart	2026-07-25 00:20:14.520591856 +0000
+@@ -204,12 +204,14 @@
+                   ? Icons.two_wheeler_rounded
+                   : Icons.directions_car_filled_rounded,
+               vehiclePosition: controller.vehicleMapPosition,
+-              // Fora da navegação o carro acompanha o aparelho. Durante a
+-              // navegação usa o deslocamento real para não girar com vibração
+-              // ou desalinhamento do telemóvel no suporte.
+-              vehicleBearing: navigationMode
++              // Em movimento, o carro sempre acompanha o rumo real do GPS.
++              // Parado e fora da navegação, mantém o heading do aparelho para
++              // permitir orientar o veículo antes de começar a deslocar-se.
++              vehicleBearing: (controller.currentSpeedMps ?? 0) >= .8
+                   ? controller.vehicleBearing
+-                  : (controller.deviceHeading ?? controller.vehicleBearing),
++                  : navigationMode
++                      ? controller.vehicleBearing
++                      : (controller.deviceHeading ?? controller.vehicleBearing),
+               navigationCameraBearing: controller.vehicleBearing,
+               vehicleSpeedMps: controller.currentSpeedMps ?? 0,
+               showVehicleMarker: controller.currentPosition != null,
+diff -ruN /mnt/data/riderx_10_30_base/riderx_work/apps/driver_app/lib/widgets/maplibre_app_map_view.dart /mnt/data/riderx_10_30_work/riderx_work/apps/driver_app/lib/widgets/maplibre_app_map_view.dart
+--- /mnt/data/riderx_10_30_base/riderx_work/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-25 00:07:54.000000000 +0000
++++ /mnt/data/riderx_10_30_work/riderx_work/apps/driver_app/lib/widgets/maplibre_app_map_view.dart	2026-07-25 00:20:14.520591856 +0000
+@@ -323,6 +323,13 @@
+         : 0.0;
+ 
+     if (!bearingOnly && speed < .75 && distance < 5.5) {
++      // Mesmo sem deslocamento relevante, o heading pode mudar (por exemplo,
++      // ao manobrar devagar ou girar o aparelho fora da navegação). Não deixa
++      // a atualização de posição curta bloquear a rotação do veículo.
++      if (targetBearing != null &&
++          _bearingDistance(_displayVehicleBearing, targetBearing) >= 1.0) {
++        _animateVehicleTo(from, targetBearing, bearingOnly: true);
++      }
+       return;
+     }
+ 
+@@ -485,6 +492,10 @@
+                 _fromMl(_controller!.cameraPosition!.target),
+               );
+             }
++            // Atualiza uma única vez após rotação manual da câmera. Assim o
++            // carro continua alinhado ao rumo geográfico sem voltar a fazer
++            // updateSymbol durante cada frame do gesto.
++            unawaited(_updateVehicleSymbol());
+           },
+           onMapClick: (_, point) {
+             widget.onMapTap?.call(_fromMl(point));
+@@ -848,14 +859,12 @@
+         : null;
+     final onRoute = projection != null && projection.distanceMeters <= 30;
+ 
+-    // Dentro do corredor da rota, o mapa gira com a rua e o veículo permanece
+-    // visualmente apontado para a frente. Fora da polyline (estacionamento, lote
+-    // ou desvio), o ícone volta a representar a orientação real do aparelho.
+-    final screenBearing = widget.navigationMode && onRoute
+-        ? _normalizeBearing(offset)
+-        : _normalizeBearing(
+-            _displayVehicleBearing - _cameraBearing + offset,
+-          );
++    // O símbolo sempre representa o rumo real do veículo. A compensação da
++    // câmera converte o bearing geográfico para a rotação visível na tela.
++    // Não fixa mais o carro em 0° quando ele está sobre a polyline.
++    final screenBearing = _normalizeBearing(
++      _displayVehicleBearing - _cameraBearing + offset,
++    );
+     return ml.SymbolOptions(
+       geometry: _toMl(onRoute ? projection.position : position),
+       iconImage: _vehicleImageName,
+diff -ruN /mnt/data/riderx_10_30_base/riderx_work/scripts/run_hotfix_10_31_vehicle_heading.ps1 /mnt/data/riderx_10_30_work/riderx_work/scripts/run_hotfix_10_31_vehicle_heading.ps1
+--- /mnt/data/riderx_10_30_base/riderx_work/scripts/run_hotfix_10_31_vehicle_heading.ps1	1970-01-01 00:00:00.000000000 +0000
++++ /mnt/data/riderx_10_30_work/riderx_work/scripts/run_hotfix_10_31_vehicle_heading.ps1	2026-07-25 00:21:11.208593906 +0000
+@@ -0,0 +1,18 @@
++param(
++  [ValidateSet('run', 'analyze', 'apk')]
++  [string]$Action = 'run'
++)
++
++$ErrorActionPreference = 'Stop'
++$Root = Split-Path -Parent $PSScriptRoot
++$DriverApp = Join-Path $Root 'apps\driver_app'
++Set-Location $DriverApp
++
++flutter clean
++flutter pub get
++
++switch ($Action) {
++  'analyze' { flutter analyze }
++  'apk'     { flutter build apk --release }
++  default   { flutter run }
++}

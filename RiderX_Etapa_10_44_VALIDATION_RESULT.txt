@@ -1,0 +1,11 @@
+RiderX Etapa 10.44 - Estabilidade conservadora da navegacao
+
+Resultado estrutural: 36 aprovadas, 0 avisos, 0 falhas.
+Contratos herdados 10.43: 22 aprovados, 0 falhas.
+Gate estrutural 10.43: 53 aprovadas, 0 falhas.
+Gate 10.42 nao estrito: 70 aprovadas, 3 avisos esperados no pacote completo limpo, 0 falhas.
+Kotlin puro: driver guard contracts ok; client smoother timestamp contracts ok.
+Arquivos preservados por SHA-256: 1094.
+
+Nao executado neste ambiente: flutter analyze/test e Gradle Android completo.
+O pacote simplificado preserva os wrappers e lockfiles RC1.1 existentes na maquina do desenvolvedor.

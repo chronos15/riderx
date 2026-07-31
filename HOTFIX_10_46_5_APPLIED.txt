@@ -1,0 +1,2 @@
+Rider X Hotfix 10.46.5 aplicado ao pacote-base 10.46.4.
+Corrige external_reference do Pix Asaas e conflito de CPF/CNPJ entre contas Cliente e Motorista.

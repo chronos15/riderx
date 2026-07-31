@@ -1,0 +1,51 @@
+RiderX Etapa 10.42 — Release Candidate RC1
+Base: Hotfix 10.41.0 Security Hardening Compatible
+Escopo funcional alterado: nenhum
+
+Formato: STATUS | ARQUIVO | SHA256_ANTERIOR | SHA256_ATUAL
+ADDED | .fvmrc | - | 062e5ea5d91a93269c30c598d39dc3196fbabb1abf7beb695b63f6fe294a3569
+ADDED | .gitattributes | - | 80715e173d139bb5c6bb49241e4473ed5f5d175a677f70c0dcd750f0cfbec05f
+ADDED | .github/workflows/riderx-quality-gate.yml | - | 85d131092206233284da586f02820a9428b4656e541fc8b1e0d2f5c3ec42fef8
+ADDED | .github/workflows/riderx-release-candidate.yml | - | 63e7299a4e9294bde3d6b8bedd77a4bade3995b626e3a31ea87c42bb7b1993e1
+MODIFIED | .gitignore | baa594b4def3d3e4350f3584183f750ffb40c71a4543c189c9f36fe3d2d06e65 | 57505ad471c0ec95a10c5575ca47b1ba651b6bc5c84cb266c83581613ffd2de5
+ADDED | .java-version | - | 6e2ae11dad0616f66bbb2b6e6556f580bb987fd911d7132aa6bee2bfc7cc7b52
+ADDED | .nvmrc | - | 177d20030d4dcc37eae9ef92865ec54dadce60e8f19e9a34a5d4f37502195a36
+ADDED | CHECKLIST_RELEASE_CANDIDATE_10_42.md | - | 58ce097f1d417ebaec431dac36f9329f67854fec0f8850bccbf6516d557eaf2f
+ADDED | ETAPA_10_42_APPLIED.txt | - | bc38e20870f1e158a324ee2c5afe7ebb16bf95c47f7d112e1a29e6b253e91498
+ADDED | README_ETAPA_10_42_RELEASE_CANDIDATE.md | - | 9db90fe180e01fcf4cbb7baeacda0812d022dd4c0e1124babe44715ab0aac0e1
+MODIFIED | apps/admin_panel/package.json | 49b509cf6b6bd9a0094e3ddd7c6e4b0b06f73c9429c7b2e83e52ba507479a5a5 | 208bd529a0d82a617cc81aab757cd06d05d6da206e91946f1aee873303c0a313
+MODIFIED | apps/client_app/android/app/build.gradle.kts | ed8f2581e111ba2d6c39ce9440925cc81e0167eb24cf96ce6225ccf69c2d4c9c | ee4c1ab29dc3748b6852dcea2271315d5b6573c67fe1a3e9c2b29559cfdaf0ea
+MODIFIED | apps/client_app/android/gradle.properties | 8c571c20e6b82d16e64d0a14320db39367ba7d85af2ecf3100f369459e1c0c8f | 7649a02fb3783ed1fa437a8c207c3c52bb90dee5deb3d3a53b94bea97cca7e2d
+MODIFIED | apps/client_app/android/gradle/wrapper/gradle-wrapper.properties | b1e65d9c482ae0ea2d6bba5a23688092039e049183d3c35d4816dce5ab86fb29 | 3b8d80910f2ad99136f83ef8d940b9951fca554c35a1529f7d3b14164c10a6b6
+MODIFIED | apps/client_app/pubspec.yaml | 7ca96fd21c66898363f4783bd8a0fa78d381a0dc04b30bf8272a3d1373269f2f | 416516e6604a348ba1f02855146e70878792fc665b06cfaf47116deafb6e2937
+MODIFIED | apps/driver_app/android/app/build.gradle.kts | 7e7c2d2eaeb13152069052ee0573885a204f1b3fd42326c0330dd3ea83d407a7 | 724666a8911b1ced996c8af12e38dc42491522b2bd3692ace787fbda2636b7bf
+MODIFIED | apps/driver_app/android/gradle.properties | 8c571c20e6b82d16e64d0a14320db39367ba7d85af2ecf3100f369459e1c0c8f | 7649a02fb3783ed1fa437a8c207c3c52bb90dee5deb3d3a53b94bea97cca7e2d
+MODIFIED | apps/driver_app/android/gradle/wrapper/gradle-wrapper.properties | b1e65d9c482ae0ea2d6bba5a23688092039e049183d3c35d4816dce5ab86fb29 | 3b8d80910f2ad99136f83ef8d940b9951fca554c35a1529f7d3b14164c10a6b6
+MODIFIED | apps/driver_app/pubspec.yaml | 0492a1f261c2e7db40a83dac3289594430a5c21dbb3a1c5f89cac9c02acf5e92 | 90e5be012f72526e169bee22f146a1b3f1776c65720b5e052591e4f104d8cf81
+ADDED | artifacts/release_candidate/BUILD_LIMITATIONS_CURRENT_ENVIRONMENT.md | - | fa6556a273bebabfea6cf8a69736e8e1b581bebbc1a8f678a4c23fd05afb98f6
+ADDED | artifacts/release_candidate/FULL_NON_STRICT_VALIDATION.txt | - | 32130dc74b397c4b834ec0a424abc1d8b2f4e5dce91efff8c714ef5db0c8f487
+ADDED | artifacts/release_candidate/FUNCTIONAL_10_40_38_REGRESSION.txt | - | eb39d00a45b81bcbb0656efb9ea83626013f47e76af1d38c5b12b52b396ed805
+ADDED | artifacts/release_candidate/LOCKFILES_PENDING_EXTERNAL_GENERATION.md | - | 8ba5436ca066ce28bae0d9efcca996c01667d5af2a2b28a9e777238f8ee4ab86
+ADDED | artifacts/release_candidate/PROJECT_PRESERVATION_SUMMARY.json | - | 332da9bcf309f8e37090c5bbf53ef689ab8e5c2601e6551f95d5e025f669ed1f
+ADDED | artifacts/release_candidate/SECURITY_10_41_REGRESSION.txt | - | ec1f424c89fdb6616cff8f5ceecec93a5de7d195d79c8b93b04c22f979a20528
+ADDED | artifacts/release_candidate/STAGE_10_42_FUNCTIONAL_BASELINE.sha256 | - | bb27e29e4c3969aa60ad5a463b37f5eb6ba79251c6e505e763d3d71503dc0b23
+ADDED | artifacts/release_candidate/STRICT_RELEASE_PENDING.txt | - | ebcbc1dbbcecf36a4e21922682e540b75133fab8320577167669a6a5176bc1c6
+ADDED | artifacts/release_candidate/TOOLCHAIN_RESULT.txt | - | 26fcf44e9116e8d2477dd6ebd276302251fa983f6a815150fd303f7e79d5ad84
+ADDED | artifacts/release_candidate/VALIDATION_RESULT.json | - | c27d257dea9a4c79c5fee2a921fa72186557b3e0c5816fcbd5b35064553aec6c
+ADDED | artifacts/release_candidate/VALIDATION_RESULT.txt | - | 40a2d017d93934e8af3b4be0a46e48846f6f7548e3d61e7d455109dbddffdd7c
+ADDED | artifacts/release_candidate/env-preflight.json | - | 1d2d88a123e71ea903da44f871f15475460e85df8d988325c7e839700ead3c13
+ADDED | artifacts/release_candidate/toolchain-check.json | - | db07635d7d0ace84c304821f34679b00b869c0d4896ed22095db12d130a14654
+ADDED | riderx-toolchain.lock.json | - | 79969a9152829db388ff1f96d3440fa118fcb618c5514af64f361c80befab260
+ADDED | scripts/build_release_candidate_10_42.ps1 | - | 831552044a4e79b9d700768e00f638d426aee642b3a34a53dab0ea249abb093d
+ADDED | scripts/build_release_candidate_10_42.sh | - | 87f620fb79580a7543346fa23e1ff72471e9a933a9a93f73885d1118b5710b79
+ADDED | scripts/check_toolchain_10_42.py | - | 86db43e0a07f816c0806769fb53b4acc08c4b46f5b5d50996b472dd3bafce6e6
+ADDED | scripts/generate_lockfiles_10_42.ps1 | - | 7a6a0c5067be65f750787b268abbc50ee5dfd758526e0e8d8817041facc9e37d
+ADDED | scripts/generate_lockfiles_10_42.sh | - | fcc4a6fb1b6a82095c05f31f8d94f6822320f73ff3885cf304e7b545fa5f687d
+ADDED | scripts/prepare_release_env_10_42.ps1 | - | 3305bb4d88ddc5ff89c7b8a4adb82cd1cfa8e46ca27bc0c9625a2bf29aa836c9
+ADDED | scripts/prepare_release_env_10_42.py | - | 88c16d7a038a3f1e16e3942fbf56beef20ce174cfe857ae4e1ad47051e424dd8
+ADDED | scripts/prepare_release_env_10_42.sh | - | c8ed8b378991832769d0a0c21c8234701222ad18e2b82d2e2e2c7477939dae56
+MODIFIED | scripts/verify_hotfix_10_41_security.py | 7634a8ecb47d5dc1069b83b1916587325e6b7fa07205044405f5e83e4f888c80 | fa5b565c956564e60439e73fa6936f99e5536df1e98f4ffb9798bfaca5de8d3c
+ADDED | scripts/verify_release_candidate_10_42.ps1 | - | cc2acac1c4e312219ec7328b540e935c921034a130ded16a489ea8f595abe322
+ADDED | scripts/verify_release_candidate_10_42.py | - | f59caa0efb73e2734cea655f9ef1746449cdf2edf5c3a37b75943ada05a6b9dc
+ADDED | scripts/verify_release_candidate_10_42.sh | - | a1e91156ce9ac2d2e702788f7b880d16e2be9904087340b60aa5ffacdb3972c4
+ADDED | scripts/write_lockfile_manifest_10_42.py | - | dae6327e4afc3ec8ca377ba25b3f553e4bc5385f3f80a69933560b104eabd041

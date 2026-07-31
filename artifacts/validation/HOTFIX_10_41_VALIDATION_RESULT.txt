@@ -1,0 +1,45 @@
+[OK] 01 - arquivo presente: supabase/migrations/039_stage10_41_security_hardening_compatibility.sql
+[OK] 02 - arquivo presente: apps/driver_app/lib/services/driver_service.dart
+[OK] 03 - arquivo presente: apps/driver_app/lib/controllers/driver_controller.dart
+[OK] 04 - arquivo presente: apps/driver_app/lib/views/home/driver_operation_page.dart
+[OK] 05 - arquivo presente: apps/admin_panel/src/services/adminService.ts
+[OK] 06 - arquivo presente: apps/admin_panel/src/services/driverService.ts
+[OK] 07 - arquivo presente: artifacts/validation/HOTFIX_10_41_PRESERVED_FILES.sha256
+[OK] 08 - migration contém: create or replace function public.protect_profile_sensitive_fields()
+[OK] 09 - migration contém: create or replace function public.protect_driver_insert()
+[OK] 10 - migration contém: create or replace function public.protect_driver_sensitive_fields()
+[OK] 11 - migration contém: create or replace function public.mark_driver_identity_review_pending()
+[OK] 12 - migration contém: create or replace function public.protect_vehicle_review_fields()
+[OK] 13 - migration contém: create or replace function public.protect_document_review_fields()
+[OK] 14 - migration contém: create or replace function public.admin_review_vehicle_rpc(
+[OK] 15 - migration contém: create or replace function public.admin_review_document_rpc(
+[OK] 16 - migration contém: create or replace function public.admin_set_user_role_rpc(
+[OK] 17 - migration contém: when v_app_role = 'admin' then 'admin'
+[OK] 18 - migration contém: when v_requested_role = 'driver' then 'driver'
+[OK] 19 - migration contém: if not coalesce(v_allow_test_mode, false) then
+[OK] 20 - migration contém: notify pgrst, 'reload schema';
+[OK] 21 - signup não confia em role=admin do user_metadata
+[OK] 22 - modo teste depende de allow_test_mode
+[OK] 23 - documento terms exige RPC oficial
+[OK] 24 - perfil do motorista não atualiza role diretamente
+[OK] 25 - dados pessoais não enviam role
+[OK] 26 - fallback de motorista só aceita perfil role=driver
+[OK] 27 - UI possui getter allowTestMode
+[OK] 28 - identidade alterada reabre análise do motorista
+[OK] 29 - botão de teste está condicionado
+[OK] 30 - admin revisa veículo por RPC
+[OK] 31 - admin revisa documento por RPC
+[OK] 32 - serviço legado de aprovação usa RPC
+[OK] 33 - delimitadores do DriverService estão balanceados
+[OK] 34 - delimitadores do DriverController estão balanceados
+[OK] 35 - delimitadores da Home Driver estão balanceados
+[OK] 36 - delimitadores do AdminService estão balanceados
+[OK] 37 - delimitadores do DriverService Admin estão balanceados
+[OK] 38 - versão Driver avançou para 1.0.41+57
+[OK] 39 - versão Admin avançou para 1.0.3
+[OK] 40 - quantidade de delimitadores $$ é par
+[OK] 41 - migration termina com reload de schema
+[OK] 42 - integridade dos arquivos preservados
+[OK] 43 - verificador 10.40.38 continua passando
+
+Resultado: 43/43 verificações aprovadas.

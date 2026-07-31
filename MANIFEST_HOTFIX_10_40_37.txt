@@ -1,0 +1,23 @@
+RiderX Hotfix 10.40.37
+
+Base: Hotfix 10.40.36
+
+Entregas:
+- Polyline do cliente atualizada imediatamente após mudança de destino.
+- Agenda persistente com data/hora.
+- Notificação Sim/Não 15 minutos antes.
+- Matching automático no horário apenas após confirmação.
+- Estorno/cancelamento seguro ao recusar agenda.
+- Passageiros salvos com nome/telefone e exclusão.
+- Nome do passageiro exibido ao motorista.
+
+Deploy obrigatório:
+- migration 038
+- request_ride
+- respond_scheduled_ride
+- process_scheduled_rides --no-verify-jwt
+- cron de 1 minuto
+- recompilar client_app e driver_app
+
+Leia:
+docs/HOTFIX_10_40_37_SCHEDULED_RIDES_PASSENGERS_ROUTE_REFRESH.md

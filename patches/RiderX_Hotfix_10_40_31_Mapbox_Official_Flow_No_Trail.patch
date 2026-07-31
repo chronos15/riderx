@@ -1,0 +1,2450 @@
+diff --git a/HOTFIX_10_40_31_APPLIED.txt b/HOTFIX_10_40_31_APPLIED.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..18066e1d6f9e9c804477c85a4734afb56eeebf52
+--- /dev/null
++++ b/HOTFIX_10_40_31_APPLIED.txt
+@@ -0,0 +1,4 @@
++RiderX Hotfix 10.40.31
++Mapbox Navigation SDK 3.27.0 official flow
++Rastro RiderX removido por solicitação
++Gerado em 2026-07-29
+diff --git a/MANIFEST_HOTFIX_10_40_31.txt b/MANIFEST_HOTFIX_10_40_31.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..8dd0dbfa3129a688bf862faa3351b66fc0286795
+--- /dev/null
++++ b/MANIFEST_HOTFIX_10_40_31.txt
+@@ -0,0 +1,12 @@
++apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
++apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt
++apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
++apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
++apps/driver_app/lib/controllers/driver_controller.dart
++docs/HOTFIX_10_40_31_MAPBOX_OFFICIAL_FLOW_NO_TRAIL.md
++scripts/apply_hotfix_10_40_31_mapbox_official_flow.ps1
++scripts/validate_hotfix_10_40_31_mapbox_official_flow.ps1
++scripts/verify_hotfix_10_40_31.py
++patches/RiderX_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail.patch
++HOTFIX_10_40_31_APPLIED.txt
++MANIFEST_HOTFIX_10_40_31.txt
+diff --git a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
+index a39df3325f801ffb29ba1bcf4e556d637f07620b..a1ddbcdd4294a74ffde882fbecfce50d3704475c 100644
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt
+@@ -96,10 +96,7 @@ private const val STANDARD_BASEMAP_IMPORT_ID = "basemap"
+ 
+ private enum class RiderXRerouteState {
+     IDLE,
+-    CANDIDATE,
+-    CONFIRMED,
+-    REQUESTING,
+-    COOLDOWN,
++    SDK_OFF_ROUTE,
+ }
+ 
+ private data class ManagedPolyline(
+@@ -199,6 +196,19 @@ private class RiderXEmbeddedFreeDriveMap(
+         mapView.camera,
+         viewportDataSource,
+     )
++    private val officialRouteRenderer = RiderXOfficialRouteRenderer(
++        context = activity,
++        mapView = mapView,
++        navigation = navigation,
++        onAlternativeSelected = { routeId ->
++            channel.invokeMethod("routeSelected", routeId)
++        },
++        onRouteLineUpdateMeasured = { elapsedNanos ->
++            routeLineUpdateCount += 1
++            routeLineUpdateTotalNanos += elapsedNanos
++            routeLineUpdateMaxNanos = maxOf(routeLineUpdateMaxNanos, elapsedNanos)
++        },
++    )
+     // Pode permanecer nulo durante os primeiros microssegundos de criação da
+     // PlatformView. applyArguments é chamado ainda no construtor, portanto o
+     // controller não pode ser lateinit: qualquer acesso antecipado derrubava a
+@@ -231,37 +241,23 @@ private class RiderXEmbeddedFreeDriveMap(
+     private var remainingRouteManager: PolylineAnnotationManager? = null
+     private var remainingRouteLayerGeneration = 0
+     private val remainingPolylines = LinkedHashMap<String, ManagedPolyline>()
+-    private var renderedProgressSegmentIndex = 0
+-    private var lastProgressRenderAtMillis = 0L
+-    private var lastProgressRenderLocation: Location? = null
+-    // Breadcrumb local da posição aprimorada. Ele não é apagado no reroute,
+-    // portanto o rastro permanece desde a saída da etapa atual.
+-    private val traveledTrailPoints = ArrayList<Point>()
+-    private val traveledTrailRenderChunks = ArrayList<List<Point>>()
+     private var endpointManager: CircleAnnotationManager? = null
+     private var originLayerGeneration = 0
+     private var destinationManager: PointAnnotationManager? = null
+     private var cameraDetachedByGesture = false
+     private var tripSessionLeased = false
+-    private var latestRawLocation: Location? = null
+     private var latestEnhancedLocation: Location? = null
+-    private var lastPresentedEnhancedLocation: Location? = null
+     private var lastPresentedTimestampMillis: Long = 0L
+-    private var expectedEnhancedIntervalMillis: Long = 1_000L
+     private var lastEnhancedArrivalElapsedMillis: Long = 0L
+-    private var visualPredictionRevision = 0L
+-    private var lastPredictedLocation: Location? = null
+-    private var predictionAppliedCount = 0L
+-    private var predictionRejectedCount = 0L
+-    private var predictionErrorSamples = 0L
+-    private var predictionErrorTotalMeters = 0.0
+-    private var filteredVisualBearing: Double? = null
++    private var recentEnhancedIntervalTotalMillis = 0L
++    private var recentEnhancedIntervalSamples = 0L
+     private var lastFlutterTelemetryAtMillis: Long = 0L
+     private var latestRemainingDistanceMeters = 0.0
+     private var latestRemainingDurationSeconds = 0.0
+     private var latestRouteProgressFraction = 0.0
+     private var latestRouteProgressStale = false
+     private var latestRouteGeometryIndex = 0
++    private var latestLegIndex = 0
+     private var latestCurrentStepIndex = 0
+     private var latestDistanceToNextManeuverMeters = 0.0
+     private var latestRouteProgressState = "initialized"
+@@ -269,17 +265,23 @@ private class RiderXEmbeddedFreeDriveMap(
+     private var latestRouteProgressAtElapsedMillis = 0L
+     private val enhancedFixCount = AtomicLong(0L)
+     private var rawFixCount = 0L
+-    private var rerouteRequestCount = 0L
+-    private var rerouteCooldownIgnoredCount = 0L
+     private var rerouteCompletedCount = 0L
+     private var rerouteState = RiderXRerouteState.IDLE
+-    private var rerouteCandidateSamples = 0
+     private var routeUpdateCount = 0L
+     private var routeUpdateTotalNanos = 0L
+     private var routeUpdateMaxNanos = 0L
+-    private var trailUpdateCount = 0L
+-    private var trailUpdateTotalNanos = 0L
+-    private var trailUpdateMaxNanos = 0L
++    private var routeLineUpdateCount = 0L
++    private var routeLineUpdateTotalNanos = 0L
++    private var routeLineUpdateMaxNanos = 0L
++    private var changePositionCount = 0L
++    private var changePositionTotalNanos = 0L
++    private var changePositionMaxNanos = 0L
++    private var viewportEvaluateCount = 0L
++    private var viewportEvaluateTotalNanos = 0L
++    private var viewportEvaluateMaxNanos = 0L
++    private var enhancedAgeSamples = 0L
++    private var enhancedAgeTotalMillis = 0L
++    private var enhancedAgeMaxMillis = 0L
+     private var flutterTelemetryEventCount = 0L
+     private var locationCallbackTotalNanos = 0L
+     private var locationCallbackMaxNanos = 0L
+@@ -307,16 +309,6 @@ private class RiderXEmbeddedFreeDriveMap(
+     private var lastNativeRouteSignature: String? = null
+     private var lastSyncedRouteSignature: String? = null
+     private var offRoute = false
+-    private var offRouteRevision = 0
+-
+-    // Watchdog local de corredor. O reroute visual não depende do Flutter nem
+-    // do Supabase: o GPS bruto recente é comparado com a geometria ativa em
+-    // cadência moderada e força uma nova rota quando o SDK demora a declarar
+-    // off-route (ruas paralelas, esquinas curtas ou GPS com baixa precisão).
+-    private var routeCorridorMissStartedAtMillis = 0L
+-    private var lastRouteCorridorCheckAtMillis = 0L
+-    private var lastRouteCorridorRerouteAtMillis = 0L
+-    private var lastNearestRouteSegmentIndex = 0
+ 
+     // requestRoutes não deve bloquear indefinidamente um novo cálculo.
+     private var nativeRouteRequestStartedAtMillis = 0L
+@@ -326,7 +318,6 @@ private class RiderXEmbeddedFreeDriveMap(
+     private val locationObserver = object : LocationObserver {
+         override fun onNewRawLocation(rawLocation: Location) {
+             if (disposed) return
+-            latestRawLocation = rawLocation
+             rawFixCount += 1
+             recentRawFixes += 1
+             latestEnhancedLocation?.let { enhanced ->
+@@ -334,11 +325,6 @@ private class RiderXEmbeddedFreeDriveMap(
+                 recentRawEnhancedDistanceSamples += 1
+             }
+ 
+-            // O enhancedLocation pode permanecer temporariamente casado na
+-            // rota antiga. Para detectar uma rua realmente diferente usamos o
+-            // GPS bruto apenas no watchdog; o puck continua usando a posição
+-            // aprimorada e suave do Mapbox.
+-            monitorRouteCorridor(rawLocation)
+         }
+ 
+         override fun onNewLocationMatcherResult(locationMatcherResult: LocationMatcherResult) {
+@@ -346,18 +332,21 @@ private class RiderXEmbeddedFreeDriveMap(
+             val enhancedLocation = locationMatcherResult.enhancedLocation
+             latestEnhancedLocation = enhancedLocation
+ 
+-            // O mapa recebe a posição diretamente do Navigation SDK. A rede e o
+-            // Supabase não participam do desenho do puck. A apresentação usa a
+-            // cadência real entre fixes e nunca inicia uma animação mais longa
+-            // que a próxima amostra esperada; isso evita interrupções sucessivas
+-            // e os pequenos "pulos" observados em cruzamentos.
++            // O mapa recebe diretamente enhancedLocation + keyPoints do
++            // Navigation SDK. Flutter, rede e Supabase ficam fora do caminho
++            // crítico que atualiza puck e câmera.
+             presentEnhancedLocation(
+                 enhancedLocation = enhancedLocation,
+                 keyPoints = locationMatcherResult.keyPoints,
+             )
+ 
++            val viewportStartedNanos = System.nanoTime()
+             viewportDataSource.onLocationChanged(enhancedLocation)
+             viewportDataSource.evaluate()
++            val viewportElapsedNanos = System.nanoTime() - viewportStartedNanos
++            viewportEvaluateCount += 1
++            viewportEvaluateTotalNanos += viewportElapsedNanos
++            viewportEvaluateMaxNanos = maxOf(viewportEvaluateMaxNanos, viewportElapsedNanos)
+ 
+             if (!firstEnhancedLocationReceived) {
+                 firstEnhancedLocationReceived = true
+@@ -373,225 +362,52 @@ private class RiderXEmbeddedFreeDriveMap(
+         keyPoints: List<Location>,
+     ) {
+         val callbackStarted = System.nanoTime()
+-        val predictionRevision = ++visualPredictionRevision
+-        lastPredictedLocation?.let { predicted ->
+-            predictionErrorTotalMeters += distanceMeters(predicted, enhancedLocation)
+-            predictionErrorSamples += 1
+-        }
+-        lastPredictedLocation = null
+         val fixTimestampMillis = enhancedLocation.timestamp
+         if (lastPresentedTimestampMillis > 0L && fixTimestampMillis <= lastPresentedTimestampMillis) return
+ 
+         val nowElapsed = SystemClock.elapsedRealtime()
+         val arrivalInterval = if (lastEnhancedArrivalElapsedMillis == 0L) {
+-            expectedEnhancedIntervalMillis
++            0L
+         } else {
+-            (nowElapsed - lastEnhancedArrivalElapsedMillis).coerceIn(250L, 2_500L)
++            (nowElapsed - lastEnhancedArrivalElapsedMillis).coerceAtLeast(0L)
+         }
+         lastEnhancedArrivalElapsedMillis = nowElapsed
+-        expectedEnhancedIntervalMillis = (
+-            expectedEnhancedIntervalMillis * 0.72 + arrivalInterval * 0.28
+-        ).toLong().coerceIn(450L, 1_500L)
+-
+-        val previous = lastPresentedEnhancedLocation
+-        var displayLocation = enhancedLocation.toBuilder().build()
+-        if (previous != null) {
+-            val movedMeters = distanceMeters(previous, enhancedLocation)
+-            val speedMps = maxOf(previous.speed ?: 0.0, enhancedLocation.speed ?: 0.0)
+-            val accuracy = enhancedLocation.horizontalAccuracy ?: previous.horizontalAccuracy ?: 15.0
+-            val stale = kotlin.math.abs(System.currentTimeMillis() - fixTimestampMillis) > 4_000L
+-            val jitterRadius = maxOf(1.0, minOf(3.0, accuracy * 0.08))
+-            val measuredBearing = enhancedLocation.bearing
+-            val routeBearing = bearingBetween(previous, enhancedLocation)
+-            val targetBearing = when {
+-                speedMps < 0.45 || movedMeters <= jitterRadius || stale || accuracy > 35.0 -> filteredVisualBearing ?: previous.bearing
+-                measuredBearing != null && measuredBearing.isFinite() -> measuredBearing
+-                movedMeters >= 2.0 -> routeBearing
+-                else -> filteredVisualBearing ?: previous.bearing
+-            }
+-            if (targetBearing != null) {
+-                val previousFiltered = filteredVisualBearing ?: previous.bearing ?: targetBearing
+-                val angularDelta = shortestAngleDelta(previousFiltered, targetBearing)
+-                val response = when {
+-                    speedMps < 1.0 -> 0.10
+-                    kotlin.math.abs(angularDelta) > 55.0 -> 0.58
+-                    kotlin.math.abs(angularDelta) > 22.0 -> 0.40
+-                    else -> 0.24
+-                }
+-                filteredVisualBearing = normalizeBearing(previousFiltered + angularDelta * response)
+-                displayLocation = displayLocation.toBuilder().bearing(filteredVisualBearing).build()
+-            }
+-        } else {
+-            filteredVisualBearing = enhancedLocation.bearing
+-        }
+ 
+-        val speedMps = displayLocation.speed ?: 0.0
+-        val accuracy = displayLocation.horizontalAccuracy ?: 15.0
+-        val transitionBudget = (expectedEnhancedIntervalMillis - 55L).coerceIn(360L, 1_350L)
+-        val positionDuration = when {
+-            speedMps < 0.35 || accuracy > 40.0 -> minOf(transitionBudget, 650L)
+-            speedMps > 16.7 -> maxOf(420L, transitionBudget - 80L)
+-            else -> transitionBudget
+-        }
+-        val bearingDuration = when {
+-            speedMps < 0.8 -> minOf(positionDuration, 500L)
+-            else -> (positionDuration * 0.88).toLong().coerceAtLeast(320L)
+-        }
++        // Fluxo oficial Mapbox: a mesma enhancedLocation e os mesmos keyPoints
++        // alimentam diretamente o puck. Não existe displayLocation, bearing
++        // secundário, previsão própria nem duração baseada no intervalo do GPS.
++        val enhancedAgeMillis = kotlin.math.abs(System.currentTimeMillis() - fixTimestampMillis)
++        enhancedAgeSamples += 1
++        enhancedAgeTotalMillis += enhancedAgeMillis
++        enhancedAgeMaxMillis = maxOf(enhancedAgeMaxMillis, enhancedAgeMillis)
+ 
++        val changePositionStartedNanos = System.nanoTime()
+         navigationLocationProvider.changePosition(
+-            location = displayLocation,
++            location = enhancedLocation,
+             keyPoints = keyPoints,
+-            latLngTransitionOptions = { duration = positionDuration },
+-            bearingTransitionOptions = { duration = bearingDuration },
+         )
+-        lastPresentedEnhancedLocation = displayLocation
++        val changePositionElapsedNanos = System.nanoTime() - changePositionStartedNanos
++        changePositionCount += 1
++        changePositionTotalNanos += changePositionElapsedNanos
++        changePositionMaxNanos = maxOf(changePositionMaxNanos, changePositionElapsedNanos)
++
+         lastPresentedTimestampMillis = fixTimestampMillis
+-        recordTraveledTrail(displayLocation)
+-        emitThrottledNativeTelemetry(displayLocation, nowElapsed)
+-        scheduleSafeVisualPrediction(displayLocation, predictionRevision)
++        emitThrottledNativeTelemetry(enhancedLocation, nowElapsed)
+ 
+         enhancedFixCount.incrementAndGet()
+         recentEnhancedFixes += 1
+-        recentAccuracyTotal += accuracy
+-        recentSpeedTotal += speedMps
++        recentAccuracyTotal += enhancedLocation.horizontalAccuracy ?: 0.0
++        recentSpeedTotal += enhancedLocation.speed ?: 0.0
++        if (arrivalInterval > 0L) {
++            recentEnhancedIntervalTotalMillis += arrivalInterval
++            recentEnhancedIntervalSamples += 1
++        }
+         val elapsedNanos = System.nanoTime() - callbackStarted
+         locationCallbackTotalNanos += elapsedNanos
+         locationCallbackMaxNanos = maxOf(locationCallbackMaxNanos, elapsedNanos)
+         reportDebugMetricsIfDue(nowElapsed)
+     }
+ 
+-    /**
+-     * Mantém o puck e a câmera em movimento somente quando um fix aprimorado
+-     * realmente atrasou. A previsão é curta, derivada da última enhancedLocation
+-     * e nunca é enviada ao Flutter/Supabase. Um novo fix invalida o job anterior.
+-     */
+-    private fun scheduleSafeVisualPrediction(location: Location, revision: Long) {
+-        val speed = location.speed ?: 0.0
+-        val accuracy = location.horizontalAccuracy ?: 999.0
+-        val bearing = filteredVisualBearing ?: location.bearing
+-        val fresh = kotlin.math.abs(System.currentTimeMillis() - location.timestamp) <= 2_500L
+-        val confident = speed >= 1.0 && accuracy <= 25.0 && bearing != null && fresh
+-        if (!confident || offRoute || latestRouteProgressStale || hasComplexCurveAhead()) {
+-            predictionRejectedCount += 1
+-            return
+-        }
+-
+-        val delayMillis = (expectedEnhancedIntervalMillis + 120L).coerceIn(650L, 1_620L)
+-        mapView.postDelayed({
+-            if (
+-                disposed ||
+-                revision != visualPredictionRevision ||
+-                lastPresentedTimestampMillis != location.timestamp ||
+-                offRoute ||
+-                latestRouteProgressStale
+-            ) {
+-                return@postDelayed
+-            }
+-
+-            val ageMillis = System.currentTimeMillis() - location.timestamp
+-            if (ageMillis !in 650L..2_000L) return@postDelayed
+-            val horizonSeconds = minOf(0.45, maxOf(0.22, (ageMillis - expectedEnhancedIntervalMillis) / 1_000.0 + 0.25))
+-            val distance = minOf(8.0, speed * horizonSeconds)
+-            if (distance < 0.8) return@postDelayed
+-
+-            val predicted = projectLocation(location, bearing!!, distance, horizonSeconds)
+-            lastPredictedLocation = predicted
+-            predictionAppliedCount += 1
+-            navigationLocationProvider.changePosition(
+-                location = predicted,
+-                keyPoints = emptyList(),
+-                latLngTransitionOptions = { duration = (horizonSeconds * 1_000).toLong().coerceIn(180L, 460L) },
+-                bearingTransitionOptions = { duration = (horizonSeconds * 850).toLong().coerceIn(160L, 420L) },
+-            )
+-            viewportDataSource.onLocationChanged(predicted)
+-            viewportDataSource.evaluate()
+-        }, delayMillis)
+-    }
+-
+-    private fun projectLocation(
+-        location: Location,
+-        bearingDegrees: Double,
+-        distanceMeters: Double,
+-        horizonSeconds: Double,
+-    ): Location {
+-        val radius = 6_371_000.0
+-        val angularDistance = distanceMeters / radius
+-        val bearingRadians = Math.toRadians(bearingDegrees)
+-        val latitudeRadians = Math.toRadians(location.latitude)
+-        val longitudeRadians = Math.toRadians(location.longitude)
+-        val projectedLatitude = kotlin.math.asin(
+-            kotlin.math.sin(latitudeRadians) * kotlin.math.cos(angularDistance) +
+-                kotlin.math.cos(latitudeRadians) * kotlin.math.sin(angularDistance) *
+-                kotlin.math.cos(bearingRadians)
+-        )
+-        val projectedLongitude = longitudeRadians + kotlin.math.atan2(
+-            kotlin.math.sin(bearingRadians) * kotlin.math.sin(angularDistance) *
+-                kotlin.math.cos(latitudeRadians),
+-            kotlin.math.cos(angularDistance) -
+-                kotlin.math.sin(latitudeRadians) * kotlin.math.sin(projectedLatitude),
+-        )
+-        return location.toBuilder()
+-            .latitude(Math.toDegrees(projectedLatitude))
+-            .longitude(Math.toDegrees(projectedLongitude))
+-            .timestamp(location.timestamp + (horizonSeconds * 1_000).toLong())
+-            .build()
+-    }
+-
+-    private fun hasComplexCurveAhead(): Boolean {
+-        val points = nativePrimaryPoints
+-        if (points.size < 4) return false
+-        val start = latestRouteGeometryIndex.coerceIn(0, points.lastIndex - 2)
+-        val end = min(points.lastIndex - 1, start + 7)
+-        var previousBearing: Double? = null
+-        var scannedMeters = 0.0
+-        for (index in start..end) {
+-            val a = points[index]
+-            val b = points[index + 1]
+-            scannedMeters += pointDistanceMeters(a, b)
+-            val segmentBearing = pointBearing(a, b)
+-            val previous = previousBearing
+-            if (previous != null && kotlin.math.abs(shortestAngleDelta(previous, segmentBearing)) >= 32.0) {
+-                return true
+-            }
+-            previousBearing = segmentBearing
+-            if (scannedMeters >= 55.0) break
+-        }
+-        return false
+-    }
+-
+-    private fun pointDistanceMeters(a: Point, b: Point): Double {
+-        val result = FloatArray(1)
+-        android.location.Location.distanceBetween(
+-            a.latitude(), a.longitude(), b.latitude(), b.longitude(), result,
+-        )
+-        return result[0].toDouble()
+-    }
+-
+-    private fun pointBearing(a: Point, b: Point): Double {
+-        val fromLat = Math.toRadians(a.latitude())
+-        val toLat = Math.toRadians(b.latitude())
+-        val deltaLng = Math.toRadians(b.longitude() - a.longitude())
+-        val y = kotlin.math.sin(deltaLng) * kotlin.math.cos(toLat)
+-        val x = kotlin.math.cos(fromLat) * kotlin.math.sin(toLat) -
+-            kotlin.math.sin(fromLat) * kotlin.math.cos(toLat) * kotlin.math.cos(deltaLng)
+-        return normalizeBearing(Math.toDegrees(kotlin.math.atan2(y, x)))
+-    }
+-
+-    private fun normalizeBearing(value: Double): Double = ((value % 360.0) + 360.0) % 360.0
+-
+-    private fun shortestAngleDelta(from: Double, to: Double): Double =
+-        ((normalizeBearing(to) - normalizeBearing(from) + 540.0) % 360.0) - 180.0
+-
+-    private fun bearingBetween(from: Location, to: Location): Double {
+-        val fromLat = Math.toRadians(from.latitude)
+-        val toLat = Math.toRadians(to.latitude)
+-        val deltaLng = Math.toRadians(to.longitude - from.longitude)
+-        val y = kotlin.math.sin(deltaLng) * kotlin.math.cos(toLat)
+-        val x = kotlin.math.cos(fromLat) * kotlin.math.sin(toLat) -
+-            kotlin.math.sin(fromLat) * kotlin.math.cos(toLat) * kotlin.math.cos(deltaLng)
+-        return normalizeBearing(Math.toDegrees(kotlin.math.atan2(y, x)))
+-    }
+-
+     private fun emitThrottledNativeTelemetry(location: Location, nowElapsed: Long) {
+         if (nowElapsed - lastFlutterTelemetryAtMillis < 750L) return
+         lastFlutterTelemetryAtMillis = nowElapsed
+@@ -610,6 +426,8 @@ private class RiderXEmbeddedFreeDriveMap(
+                 "routeProgress" to latestRouteProgressFraction,
+                 "offRoute" to offRoute,
+                 "isEnhancedLocation" to true,
++                "source" to "mapbox_enhanced",
++                "legIndex" to latestLegIndex,
+                 "routeProgressStale" to latestRouteProgressStale,
+                 "routeGeometryIndex" to latestRouteGeometryIndex,
+                 "currentStepIndex" to latestCurrentStepIndex,
+@@ -633,25 +451,32 @@ private class RiderXEmbeddedFreeDriveMap(
+         lastMetricsReportAtMillis = nowElapsed
+ 
+         val recentFixes = recentEnhancedFixes.coerceAtLeast(1L)
+-        val callbackFixes = recentEnhancedFixes.coerceAtLeast(1L)
+         val averageAccuracy = recentAccuracyTotal / recentFixes
+         val averageSpeed = recentSpeedTotal / recentFixes
+-        val averageRawEnhancedDistance = if (recentRawEnhancedDistanceSamples == 0L) {
+-            0.0
+-        } else {
++        val averageInterval = if (recentEnhancedIntervalSamples == 0L) 0.0 else {
++            recentEnhancedIntervalTotalMillis.toDouble() / recentEnhancedIntervalSamples
++        }
++        val averageRawEnhancedDistance = if (recentRawEnhancedDistanceSamples == 0L) 0.0 else {
+             recentRawEnhancedDistanceTotal / recentRawEnhancedDistanceSamples
+         }
+-        val routeAverageMs = if (routeUpdateCount == 0L) {
+-            0.0
+-        } else {
+-            routeUpdateTotalNanos / routeUpdateCount / 1_000_000.0
++        val callbackAverageMs = locationCallbackTotalNanos / recentFixes / 1_000_000.0
++        val enhancedAgeAverageMs = if (enhancedAgeSamples == 0L) 0.0 else {
++            enhancedAgeTotalMillis.toDouble() / enhancedAgeSamples
+         }
+-        val trailAverageMs = if (trailUpdateCount == 0L) {
+-            0.0
+-        } else {
+-            trailUpdateTotalNanos / trailUpdateCount / 1_000_000.0
++        val changePositionAverageMs = if (changePositionCount == 0L) 0.0 else {
++            changePositionTotalNanos.toDouble() / changePositionCount / 1_000_000.0
+         }
+-
++        val viewportAverageMs = if (viewportEvaluateCount == 0L) 0.0 else {
++            viewportEvaluateTotalNanos.toDouble() / viewportEvaluateCount / 1_000_000.0
++        }
++        val routeLineAverageMs = if (routeLineUpdateCount == 0L) 0.0 else {
++            routeLineUpdateTotalNanos.toDouble() / routeLineUpdateCount / 1_000_000.0
++        }
++        val fallbackRouteAverageMs = if (routeUpdateCount == 0L) 0.0 else {
++            routeUpdateTotalNanos.toDouble() / routeUpdateCount / 1_000_000.0
++        }
++        val usedMemoryMb = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) /
++            (1024.0 * 1024.0)
+         val frameCount = framesMeasured.getAndSet(0L)
+         val frameOver16Count = framesOver16Ms.getAndSet(0L)
+         val frameOver33Count = framesOver33Ms.getAndSet(0L)
+@@ -660,23 +485,27 @@ private class RiderXEmbeddedFreeDriveMap(
+         android.util.Log.d(
+             "RiderXNavMetrics",
+             "windowEnhanced=$recentEnhancedFixes windowRaw=$recentRawFixes " +
+-                "expectedIntervalMs=$expectedEnhancedIntervalMillis " +
++                "enhancedIntervalAvgMs=${"%.1f".format(averageInterval)} " +
+                 "accuracyAvgM=${"%.1f".format(averageAccuracy)} " +
+                 "speedAvgMps=${"%.1f".format(averageSpeed)} " +
+                 "rawEnhancedAvgM=${"%.1f".format(averageRawEnhancedDistance)} " +
+-                "callbackAvgMs=${"%.2f".format(locationCallbackTotalNanos / callbackFixes / 1_000_000.0)} " +
++                "enhancedAgeAvgMs=${"%.1f".format(enhancedAgeAverageMs)} " +
++                "enhancedAgeMaxMs=$enhancedAgeMaxMillis " +
++                "changePositionAvgMs=${"%.3f".format(changePositionAverageMs)} " +
++                "changePositionMaxMs=${"%.3f".format(changePositionMaxNanos / 1_000_000.0)} " +
++                "viewportAvgMs=${"%.3f".format(viewportAverageMs)} " +
++                "viewportMaxMs=${"%.3f".format(viewportEvaluateMaxNanos / 1_000_000.0)} " +
++                "routeLineAvgMs=${"%.3f".format(routeLineAverageMs)} " +
++                "routeLineMaxMs=${"%.3f".format(routeLineUpdateMaxNanos / 1_000_000.0)} " +
++                "fallbackRouteAvgMs=${"%.3f".format(fallbackRouteAverageMs)} " +
++                "fallbackRouteMaxMs=${"%.3f".format(routeUpdateMaxNanos / 1_000_000.0)} " +
++                "callbackAvgMs=${"%.2f".format(callbackAverageMs)} " +
+                 "callbackMaxMs=${"%.2f".format(locationCallbackMaxNanos / 1_000_000.0)} " +
+-                "routeAvgMs=${"%.2f".format(routeAverageMs)} " +
+-                "routeMaxMs=${"%.2f".format(routeUpdateMaxNanos / 1_000_000.0)} " +
+-                "trailAvgMs=${"%.2f".format(trailAverageMs)} " +
+-                "trailMaxMs=${"%.2f".format(trailUpdateMaxNanos / 1_000_000.0)} " +
+-                "trailPoints=${traveledTrailPoints.size} telemetryEvents=$flutterTelemetryEventCount " +
+-                    "predictions=$predictionAppliedCount predictionRejected=$predictionRejectedCount " +
+-                    "predictionErrorAvgM=${"%.1f".format(if (predictionErrorSamples == 0L) 0.0 else predictionErrorTotalMeters / predictionErrorSamples)} " +
+-                "rerouteState=$rerouteState reroutes=$rerouteRequestCount " +
+-                "rerouteCompleted=$rerouteCompletedCount cooldownIgnored=$rerouteCooldownIgnoredCount " +
+-                "frames=$frameCount over16=$frameOver16Count " +
+-                    "over33=$frameOver33Count over50=$frameOver50Count",
++                "telemetryEvents=$flutterTelemetryEventCount reroutes=$rerouteCompletedCount " +
++                "rerouteSource=mapbox_sdk offRoute=$offRoute observers=4 listeners=2 " +
++                "memoryMb=${"%.1f".format(usedMemoryMb)} " +
++                "frames=$frameCount frames16=$frameOver16Count " +
++                "frames33=$frameOver33Count frames50=$frameOver50Count",
+         )
+ 
+         recentEnhancedFixes = 0L
+@@ -685,18 +514,27 @@ private class RiderXEmbeddedFreeDriveMap(
+         recentSpeedTotal = 0.0
+         recentRawEnhancedDistanceTotal = 0.0
+         recentRawEnhancedDistanceSamples = 0L
++        recentEnhancedIntervalTotalMillis = 0L
++        recentEnhancedIntervalSamples = 0L
++        locationCallbackTotalNanos = 0L
++        locationCallbackMaxNanos = 0L
+         routeUpdateCount = 0L
+         routeUpdateTotalNanos = 0L
+         routeUpdateMaxNanos = 0L
+-        trailUpdateCount = 0L
+-        trailUpdateTotalNanos = 0L
+-        trailUpdateMaxNanos = 0L
+-        locationCallbackTotalNanos = 0L
+-        locationCallbackMaxNanos = 0L
+-        predictionAppliedCount = 0L
+-        predictionRejectedCount = 0L
+-        predictionErrorSamples = 0L
+-        predictionErrorTotalMeters = 0.0
++        routeLineUpdateCount = 0L
++        routeLineUpdateTotalNanos = 0L
++        routeLineUpdateMaxNanos = 0L
++        changePositionCount = 0L
++        changePositionTotalNanos = 0L
++        changePositionMaxNanos = 0L
++        viewportEvaluateCount = 0L
++        viewportEvaluateTotalNanos = 0L
++        viewportEvaluateMaxNanos = 0L
++        enhancedAgeSamples = 0L
++        enhancedAgeTotalMillis = 0L
++        enhancedAgeMaxMillis = 0L
++        flutterTelemetryEventCount = 0L
++        rerouteCompletedCount = 0L
+     }
+ 
+     private fun setupDebugFrameMetrics() {
+@@ -733,77 +571,6 @@ private class RiderXEmbeddedFreeDriveMap(
+         frameMetricsThread = null
+     }
+ 
+-    private fun recordTraveledTrail(location: Location) {
+-        if (
+-            destinationKey(arguments) == null ||
+-            arguments["showRoute"] as? Boolean != true
+-        ) {
+-            return
+-        }
+-        val point = Point.fromLngLat(location.longitude, location.latitude)
+-        val previous = traveledTrailPoints.lastOrNull()
+-        if (previous != null) {
+-            val result = FloatArray(1)
+-            android.location.Location.distanceBetween(
+-                previous.latitude(),
+-                previous.longitude(),
+-                point.latitude(),
+-                point.longitude(),
+-                result,
+-            )
+-            if (result[0] < adaptiveTrailSpacingMeters(location).toFloat()) return
+-        }
+-        traveledTrailPoints += point
+-        appendTrailRenderPoint(point)
+-
+-        // Limita memória e custo de serialização da annotation em viagens
+-        // longas. Pontos antigos são decimados, preservando início e fim.
+-        if (traveledTrailPoints.size > 900) {
+-            val compacted = ArrayList<Point>(500)
+-            traveledTrailPoints.forEachIndexed { index, trailPoint ->
+-                if (
+-                    index == 0 ||
+-                    index == traveledTrailPoints.lastIndex ||
+-                    index % 2 == 0
+-                ) {
+-                    compacted += trailPoint
+-                }
+-            }
+-            traveledTrailPoints.clear()
+-            traveledTrailPoints.addAll(compacted)
+-            rebuildTrailRenderChunks()
+-        }
+-    }
+-
+-    private fun appendTrailRenderPoint(point: Point) {
+-        if (traveledTrailRenderChunks.isEmpty()) {
+-            traveledTrailRenderChunks += listOf(point)
+-            return
+-        }
+-        val lastIndex = traveledTrailRenderChunks.lastIndex
+-        val lastChunk = traveledTrailRenderChunks[lastIndex]
+-        if (lastChunk.size >= 72) {
+-            traveledTrailRenderChunks.add(listOf(lastChunk.last(), point))
+-            return
+-        }
+-        traveledTrailRenderChunks[lastIndex] = lastChunk + point
+-    }
+-
+-    private fun rebuildTrailRenderChunks() {
+-        traveledTrailRenderChunks.clear()
+-        traveledTrailPoints.forEach(::appendTrailRenderPoint)
+-    }
+-
+-    private fun adaptiveTrailSpacingMeters(location: Location): Double {
+-        val speed = location.speed ?: 0.0
+-        return when {
+-            speed < 0.5 -> 6.0
+-            speed < 4.2 -> 4.0
+-            speed < 16.7 -> 6.0
+-            else -> 10.0
+-        }
+-    }
+-
+     private fun distanceMeters(from: Location, to: Location): Double {
+         val result = FloatArray(1)
+         android.location.Location.distanceBetween(
+@@ -826,6 +593,9 @@ private class RiderXEmbeddedFreeDriveMap(
+             routeProgress.fractionTraveled.toDouble().coerceIn(0.0, 1.0)
+         latestRouteProgressStale = routeProgress.stale
+         latestRouteGeometryIndex = routeProgress.currentRouteGeometryIndex
++        routeProgress.currentLegProgress?.let { legProgress ->
++            latestLegIndex = legProgress.legIndex
++        }
+         routeProgress.currentLegProgress?.currentStepProgress?.let { stepProgress ->
+             latestCurrentStepIndex = stepProgress.stepIndex
+             latestDistanceToNextManeuverMeters =
+@@ -838,11 +608,8 @@ private class RiderXEmbeddedFreeDriveMap(
+         viewportDataSource.onRouteProgressChanged(routeProgress)
+         viewportDataSource.evaluate()
+ 
++        officialRouteRenderer.updateWithRouteProgress(routeProgress)
+         latestEnhancedLocation?.let { location ->
+-            scheduleProgressRouteRender(
+-                routeProgress.currentRouteGeometryIndex,
+-                location,
+-            )
+             emitThrottledNativeTelemetry(
+                 location,
+                 latestRouteProgressAtElapsedMillis,
+@@ -856,7 +623,6 @@ private class RiderXEmbeddedFreeDriveMap(
+         if (routes.isEmpty()) return@RoutesObserver
+         val rerouted = offRoute || nativeRouteReason in setOf(
+             "off_route",
+-            "corridor_watchdog",
+             "request_timeout",
+         )
+         applyNativeRoutes(routes, rerouted = rerouted)
+@@ -866,68 +632,25 @@ private class RiderXEmbeddedFreeDriveMap(
+         override fun onOffRouteStateChanged(isOffRoute: Boolean) {
+             if (disposed) return
+             offRoute = isOffRoute
+-            val revision = ++offRouteRevision
+-            val now = SystemClock.elapsedRealtime()
+-
+-            if (!isOffRoute) {
+-                routeCorridorMissStartedAtMillis = 0L
+-                rerouteCandidateSamples = 0
+-                if (
+-                    rerouteState != RiderXRerouteState.REQUESTING &&
+-                    rerouteState != RiderXRerouteState.COOLDOWN
+-                ) {
+-                    rerouteState = RiderXRerouteState.IDLE
+-                }
+-                channel.invokeMethod(
+-                    "rerouteState",
+-                    mapOf(
+-                        "offRoute" to false,
+-                        "recalculating" to
+-                            (rerouteState == RiderXRerouteState.REQUESTING),
+-                        "state" to rerouteState.name.lowercase(),
+-                    ),
+-                )
+-                return
+-            }
+-
+-            if (
+-                rerouteState != RiderXRerouteState.REQUESTING &&
+-                rerouteState != RiderXRerouteState.COOLDOWN
+-            ) {
+-                rerouteState = RiderXRerouteState.CANDIDATE
+-            }
+-            rerouteCandidateSamples = maxOf(rerouteCandidateSamples, 1)
+-            if (routeCorridorMissStartedAtMillis == 0L) {
+-                routeCorridorMissStartedAtMillis = now
++            rerouteState = if (isOffRoute) {
++                RiderXRerouteState.SDK_OFF_ROUTE
++            } else {
++                RiderXRerouteState.IDLE
+             }
+             channel.invokeMethod(
+                 "rerouteState",
+                 mapOf(
+-                    "offRoute" to true,
+-                    "recalculating" to false,
+-                    "state" to rerouteState.name.lowercase(),
++                    "offRoute" to isOffRoute,
++                    "recalculating" to isOffRoute,
++                    "state" to if (isOffRoute) "sdk_off_route" else "idle",
++                    "source" to "mapbox_sdk",
+                 ),
+             )
+-
+-            // O observer nativo confirma a candidatura; o atraso impede que
+-            // uma leitura isolada ou uma rua paralela dispare duas requests.
+-            mapView.postDelayed({
+-                if (
+-                    disposed ||
+-                    !offRoute ||
+-                    revision != offRouteRevision ||
+-                    rerouteState == RiderXRerouteState.REQUESTING ||
+-                    rerouteState == RiderXRerouteState.COOLDOWN
+-                ) {
+-                    return@postDelayed
+-                }
+-                rerouteState = RiderXRerouteState.CONFIRMED
+-                triggerForcedNativeReroute("off_route")
+-            }, 1_800L)
+         }
+     }
+ 
+ 
++
+     init {
+         // A PlatformView é anexada por uma hierarquia criada pelo Flutter.
+         // Informamos explicitamente o LifecycleOwner para o plugin de ciclo de
+@@ -955,14 +678,13 @@ private class RiderXEmbeddedFreeDriveMap(
+     override fun dispose() {
+         if (disposed) return
+         disposed = true
+-        visualPredictionRevision += 1
+-        lastPredictedLocation = null
+         channel.setMethodCallHandler(null)
+         stopDebugFrameMetrics()
+         runCatching { navigation.unregisterLocationObserver(locationObserver) }
+         runCatching { navigation.unregisterRouteProgressObserver(routeProgressObserver) }
+         runCatching { navigation.unregisterRoutesObserver(routesObserver) }
+         runCatching { navigation.unregisterOffRouteObserver(offRouteObserver) }
++        officialRouteRenderer.cancel()
+         routeSyncExecutor.shutdownNow()
+         if (tripSessionLeased) {
+             RiderXTripSessionLease.release(navigation)
+@@ -1081,6 +803,7 @@ private class RiderXEmbeddedFreeDriveMap(
+         }
+ 
+         applyLocationPuck()
++        officialRouteRenderer.attach()
+ 
+         mapView.gestures.addOnMoveListener(
+             object : OnMoveListener {
+@@ -1097,6 +820,7 @@ private class RiderXEmbeddedFreeDriveMap(
+         )
+ 
+         mapView.gestures.addOnMapClickListener { point ->
++            officialRouteRenderer.selectClosestRoute(point)
+             channel.invokeMethod(
+                 "mapTap",
+                 mapOf("lat" to point.latitude(), "lng" to point.longitude()),
+@@ -1213,6 +937,7 @@ private class RiderXEmbeddedFreeDriveMap(
+             styleReady = true
+             lastStyleError = null
+             renderedRouteSignature = null
++            officialRouteRenderer.bindStyle(style, darkTheme || (liveNavigation && !forceDayFallback && darkTheme))
+             renderRoutes(force = true)
+             renderEndpoints()
+             renderInitialCamera()
+@@ -1291,19 +1016,6 @@ private class RiderXEmbeddedFreeDriveMap(
+             requestedDestinationKey = null
+             nativeRouteRetryCount = 0
+             nativeRouteRequestStartedAtMillis = 0L
+-            routeCorridorMissStartedAtMillis = 0L
+-            lastRouteCorridorCheckAtMillis = 0L
+-            lastNearestRouteSegmentIndex = 0
+-            renderedProgressSegmentIndex = 0
+-            lastProgressRenderAtMillis = 0L
+-            lastProgressRenderLocation = null
+-            traveledTrailPoints.clear()
+-            traveledTrailRenderChunks.clear()
+-            latestEnhancedLocation?.let {
+-                val trailStart = Point.fromLngLat(it.longitude, it.latitude)
+-                traveledTrailPoints += trailStart
+-                appendTrailRenderPoint(trailStart)
+-            }
+             lastNativeRouteSignature = null
+             nativePrimaryPoints = emptyList()
+             nativeRouteOptions = emptyList()
+@@ -1311,6 +1023,8 @@ private class RiderXEmbeddedFreeDriveMap(
+             if (nextDestinationKey == null) {
+                 runCatching { navigation.setNavigationRoutes(emptyList()) }
+                 nativeNavigationRoutes = emptyList()
++                officialRouteRenderer.clear()
++                clearFallbackRouteRendering()
+                 channel.invokeMethod("nativeGuidanceState", false)
+             } else {
+                 ensureNativeRoute(force = true, reason = "destination_changed")
+@@ -1409,6 +1123,16 @@ private class RiderXEmbeddedFreeDriveMap(
+ 
+     private fun renderRoutes(force: Boolean) {
+         if (!styleReady || disposed) return
++        val currentNativeRoutes = navigation.getNavigationRoutes()
++        if (currentNativeRoutes.isNotEmpty()) {
++            clearFallbackRouteRendering()
++            officialRouteRenderer.renderRoutes(currentNativeRoutes, force)
++            renderedRouteSignature = buildRouteSignature(arguments)
++            return
++        }
++        // Fallback visual temporário para uma geometria vinda do Flutter quando
++        // ainda não existe NavigationRoute nativa. Nunca é o renderer principal
++        // durante active guidance e não possui rastro percorrido.
+         val signature = buildRouteSignature(arguments)
+         if (!force && signature == renderedRouteSignature) return
+         val startedNanos = System.nanoTime()
+@@ -1458,8 +1182,6 @@ private class RiderXEmbeddedFreeDriveMap(
+         )
+         keepLayerBelowNativePuck("riderx-native-route-base")
+         renderedRouteSignature = signature
+-        renderedProgressSegmentIndex = renderedProgressSegmentIndex
+-            .coerceIn(0, (primary.size - 2).coerceAtLeast(0))
+         renderRemainingRoute(primary, showRoute, palette)
+ 
+         val elapsed = System.nanoTime() - startedNanos
+@@ -1468,6 +1190,16 @@ private class RiderXEmbeddedFreeDriveMap(
+         routeUpdateMaxNanos = maxOf(routeUpdateMaxNanos, elapsed)
+     }
+ 
++    private fun clearFallbackRouteRendering() {
++        routeManager?.let { manager ->
++            syncManagedPolylines(manager, routePolylines, emptyList())
++        }
++        remainingRouteManager?.let { manager ->
++            syncManagedPolylines(manager, remainingPolylines, emptyList())
++        }
++        routeIdByAnnotationId.clear()
++    }
++
+     private fun ensureRoutePolylineManager(): PolylineAnnotationManager {
+         val existing = routeManager
+         if (existing != null) return existing
+@@ -1576,142 +1308,47 @@ private class RiderXEmbeddedFreeDriveMap(
+         }
+     }
+ 
+-    private fun scheduleProgressRouteRender(segmentIndex: Int, location: Location) {
+-        if (!styleReady || disposed || nativePrimaryPoints.size < 2) return
+-        val normalized = segmentIndex.coerceIn(0, nativePrimaryPoints.lastIndex - 1)
+-        if (normalized < renderedProgressSegmentIndex) return
+-
+-        val now = SystemClock.elapsedRealtime()
+-        val advancedSegments = normalized - renderedProgressSegmentIndex
+-        val movedSinceRender = lastProgressRenderLocation?.let {
+-            distanceMeters(it, location)
+-        } ?: Double.POSITIVE_INFINITY
+-        val intervalElapsed = now - lastProgressRenderAtMillis >= 1_450L
+-        val meaningfulAdvance = advancedSegments >= 4 || movedSinceRender >= 12.0
+-        if (!intervalElapsed || !meaningfulAdvance) return
+-
+-        renderedProgressSegmentIndex = max(renderedProgressSegmentIndex, normalized)
+-        lastProgressRenderAtMillis = now
+-        lastProgressRenderLocation = location.toBuilder().build()
+-        mapView.post {
+-            if (disposed || !styleReady) return@post
+-            renderRemainingRoute(
+-                primary = nativePrimaryPoints,
+-                showRoute = arguments["showRoute"] as? Boolean ?: false,
+-                palette = routePalette(),
+-            )
+-        }
+-    }
+-
+     private fun renderRemainingRoute(
+         primary: List<Point>,
+         showRoute: Boolean,
+         palette: RoutePalette,
+     ) {
+         if (!styleReady || disposed) return
+-        val startedNanos = System.nanoTime()
+         val manager = ensureRemainingPolylineManager()
+         if (!showRoute || primary.size < 2) {
+             syncManagedPolylines(manager, remainingPolylines, emptyList())
+             return
+         }
+ 
+-        val progressIndex = renderedProgressSegmentIndex
+-            .coerceIn(0, primary.lastIndex - 1)
+-        val remaining = ArrayList<Point>(primary.size - progressIndex + 1)
+-        val enhanced = latestEnhancedLocation
+-        if (enhanced != null) {
+-            remaining += Point.fromLngLat(enhanced.longitude, enhanced.latitude)
+-        } else {
+-            remaining += primary[progressIndex]
+-        }
+-        for (index in (progressIndex + 1)..primary.lastIndex) {
+-            val point = primary[index]
+-            if (remaining.last() != point) remaining += point
+-        }
+-        if (remaining.size < 2) {
+-            syncManagedPolylines(manager, remainingPolylines, emptyList())
+-            return
+-        }
+-
+         val specs = ArrayList<PolylineRenderSpec>()
+-        addIncrementalTrailSpecs(specs, palette)
+-
+         specs += PolylineRenderSpec(
+-            key = "remaining:casing",
+-            points = remaining,
++            key = "fallback-primary:casing",
++            points = primary,
+             color = palette.primaryCasing,
+             width = if (navigationMode) 7.0 else 5.9,
+             opacity = palette.primaryCasingOpacity,
+             sortKey = 2000.0,
+         )
+-
+-        val segments = splitRouteForGradient(remaining, 12)
+-        val progressStart = progressIndex.toDouble() / (primary.size - 1).toDouble()
++        val segments = splitRouteForGradient(primary, 12)
+         segments.forEachIndexed { index, points ->
+-            val localProgress = if (segments.size <= 1) {
+-                0.0
+-            } else {
++            val progress = if (segments.size <= 1) 0.0 else {
+                 index.toDouble() / (segments.size - 1)
+             }
+-            val routeProgress =
+-                progressStart + (1.0 - progressStart) * localProgress
+             specs += PolylineRenderSpec(
+-                key = "remaining:gradient:$index",
++                key = "fallback-primary:gradient:$index",
+                 points = points,
+                 color = interpolateColor(
+                     palette.primaryStart,
+                     palette.primaryEnd,
+-                    routeProgress,
++                    progress,
+                 ),
+                 width = if (navigationMode) 4.7 else 3.9,
+                 opacity = 1.0,
+                 sortKey = 2001.0 + index / 100.0,
+             )
+         }
+-
+         syncManagedPolylines(manager, remainingPolylines, specs)
+         keepLayerBelowNativePuck("riderx-native-route-remaining")
+-
+-        val elapsed = System.nanoTime() - startedNanos
+-        trailUpdateCount += 1
+-        trailUpdateTotalNanos += elapsed
+-        trailUpdateMaxNanos = maxOf(trailUpdateMaxNanos, elapsed)
+-    }
+-
+-    private fun addIncrementalTrailSpecs(
+-        specs: MutableList<PolylineRenderSpec>,
+-        palette: RoutePalette,
+-    ) {
+-        if (traveledTrailPoints.size < 2 || traveledTrailRenderChunks.isEmpty()) return
+-
+-        // Os chunks anteriores são listas imutáveis e mantêm o mesmo hash.
+-        // Somente o último chunk recebe uma nova lista de até 72 pontos.
+-        val denominator = traveledTrailRenderChunks.lastIndex.coerceAtLeast(1).toDouble()
+-        traveledTrailRenderChunks.forEachIndexed { chunkIndex, points ->
+-            if (points.size < 2) return@forEachIndexed
+-            val progress = chunkIndex / denominator
+-            specs += PolylineRenderSpec(
+-                key = "trail:$chunkIndex:casing",
+-                points = points,
+-                color = palette.primaryCasing,
+-                width = if (navigationMode) 6.8 else 5.7,
+-                opacity = if (darkTheme) 0.17 else 0.14,
+-                sortKey = 1900.0 + chunkIndex / 1000.0,
+-            )
+-            specs += PolylineRenderSpec(
+-                key = "trail:$chunkIndex:line",
+-                points = points,
+-                color = interpolateColor(
+-                    palette.primaryStart,
+-                    palette.primaryEnd,
+-                    progress,
+-                ),
+-                width = if (navigationMode) 4.5 else 3.7,
+-                opacity = if (darkTheme) 0.25 else 0.21,
+-                sortKey = 1901.0 + chunkIndex / 1000.0,
+-            )
+-        }
+     }
+ 
+     private fun renderEndpoints() {
+@@ -1890,184 +1527,6 @@ private class RiderXEmbeddedFreeDriveMap(
+         return "%.6f,%.6f".format(destination.latitude(), destination.longitude())
+     }
+ 
+-    private fun monitorRouteCorridor(location: Location) {
+-        if (
+-            disposed ||
+-            nativePrimaryPoints.size < 2 ||
+-            navigation.getNavigationRoutes().isEmpty()
+-        ) {
+-            routeCorridorMissStartedAtMillis = 0L
+-            rerouteCandidateSamples = 0
+-            return
+-        }
+-
+-        val now = SystemClock.elapsedRealtime()
+-        if (now - lastRouteCorridorCheckAtMillis < 650L) return
+-        lastRouteCorridorCheckAtMillis = now
+-
+-        val nearest = nearestRouteDistance(location, nativePrimaryPoints)
+-        lastNearestRouteSegmentIndex = nearest.segmentIndex
+-
+-        val accuracy = (location.horizontalAccuracy ?: 12.0).coerceIn(3.0, 35.0)
+-        val speed = (location.speed ?: 0.0).coerceIn(0.0, 40.0)
+-        val corridorMeters = (
+-            20.0 +
+-                min(13.0, accuracy * 0.65) +
+-                min(6.0, speed * 0.22)
+-            ).coerceIn(24.0, 42.0)
+-
+-        if (nearest.distanceMeters <= corridorMeters) {
+-            routeCorridorMissStartedAtMillis = 0L
+-            rerouteCandidateSamples = 0
+-            if (
+-                !offRoute &&
+-                rerouteState != RiderXRerouteState.REQUESTING &&
+-                rerouteState != RiderXRerouteState.COOLDOWN
+-            ) {
+-                rerouteState = RiderXRerouteState.IDLE
+-            }
+-            scheduleProgressRouteRender(nearest.segmentIndex, location)
+-            return
+-        }
+-
+-        if (
+-            rerouteState == RiderXRerouteState.REQUESTING ||
+-            rerouteState == RiderXRerouteState.COOLDOWN
+-        ) {
+-            return
+-        }
+-
+-        if (routeCorridorMissStartedAtMillis == 0L) {
+-            routeCorridorMissStartedAtMillis = now
+-            rerouteCandidateSamples = 0
+-        }
+-        rerouteCandidateSamples += 1
+-        rerouteState = RiderXRerouteState.CANDIDATE
+-
+-        val outsideFor = now - routeCorridorMissStartedAtMillis
+-        val severeDeviation =
+-            nearest.distanceMeters >= max(58.0, corridorMeters * 1.85)
+-        val confirmed =
+-            (rerouteCandidateSamples >= 4 && outsideFor >= 2_200L) ||
+-                (severeDeviation &&
+-                    rerouteCandidateSamples >= 2 &&
+-                    outsideFor >= 1_200L)
+-
+-        if (!confirmed) return
+-
+-        rerouteState = RiderXRerouteState.CONFIRMED
+-        channel.invokeMethod(
+-            "rerouteState",
+-            mapOf(
+-                "offRoute" to true,
+-                "recalculating" to true,
+-                "state" to rerouteState.name.lowercase(),
+-                "reason" to "corridor_watchdog",
+-                "distanceFromRouteMeters" to nearest.distanceMeters,
+-                "samples" to rerouteCandidateSamples,
+-                "outsideForMillis" to outsideFor,
+-            ),
+-        )
+-        triggerForcedNativeReroute("corridor_watchdog")
+-    }
+-
+-    private fun triggerForcedNativeReroute(reason: String) {
+-        val now = SystemClock.elapsedRealtime()
+-        val blockedByState =
+-            rerouteState == RiderXRerouteState.REQUESTING ||
+-                rerouteState == RiderXRerouteState.COOLDOWN
+-        if (
+-            blockedByState ||
+-            nativeRouteRequestInFlight ||
+-            now - lastRouteCorridorRerouteAtMillis < 8_000L
+-        ) {
+-            rerouteCooldownIgnoredCount += 1
+-            return
+-        }
+-
+-        lastRouteCorridorRerouteAtMillis = now
+-        rerouteRequestCount += 1
+-        rerouteState = RiderXRerouteState.REQUESTING
+-        requestedDestinationKey = null
+-        ensureNativeRoute(force = true, reason = reason)
+-    }
+-
+-    private data class NearestRouteResult(
+-        val distanceMeters: Double,
+-        val segmentIndex: Int,
+-    )
+-
+-    private fun nearestRouteDistance(
+-        location: Location,
+-        points: List<Point>,
+-    ): NearestRouteResult {
+-        if (points.size < 2) return NearestRouteResult(Double.POSITIVE_INFINITY, 0)
+-
+-        fun scan(first: Int, lastExclusive: Int): NearestRouteResult {
+-            var bestDistance = Double.POSITIVE_INFINITY
+-            var bestIndex = first.coerceIn(0, points.lastIndex - 1)
+-            for (index in first.coerceAtLeast(0) until lastExclusive.coerceAtMost(points.lastIndex)) {
+-                val distance = pointToSegmentDistanceMeters(
+-                    latitude = location.latitude,
+-                    longitude = location.longitude,
+-                    start = points[index],
+-                    end = points[index + 1],
+-                )
+-                if (distance < bestDistance) {
+-                    bestDistance = distance
+-                    bestIndex = index
+-                }
+-            }
+-            return NearestRouteResult(bestDistance, bestIndex)
+-        }
+-
+-        val windowStart = (lastNearestRouteSegmentIndex - 90).coerceAtLeast(0)
+-        val windowEnd = (lastNearestRouteSegmentIndex + 150)
+-            .coerceAtMost(points.lastIndex)
+-        var nearest = scan(windowStart, windowEnd)
+-
+-        // Se o veículo reapareceu longe do trecho anterior (perda de GPS,
+-        // túnel ou rota recém-trocada), uma varredura completa recupera o
+-        // segmento correto. Ela só ocorre quando realmente necessária.
+-        if (nearest.distanceMeters > 55.0) {
+-            nearest = scan(0, points.lastIndex)
+-        }
+-        return nearest
+-    }
+-
+-    private fun pointToSegmentDistanceMeters(
+-        latitude: Double,
+-        longitude: Double,
+-        start: Point,
+-        end: Point,
+-    ): Double {
+-        val earthRadius = 6_371_000.0
+-        val originLatitudeRad = Math.toRadians(latitude)
+-        fun x(pointLongitude: Double): Double =
+-            Math.toRadians(pointLongitude - longitude) *
+-                kotlin.math.cos(originLatitudeRad) *
+-                earthRadius
+-        fun y(pointLatitude: Double): Double =
+-            Math.toRadians(pointLatitude - latitude) * earthRadius
+-
+-        val startX = x(start.longitude())
+-        val startY = y(start.latitude())
+-        val endX = x(end.longitude())
+-        val endY = y(end.latitude())
+-        val deltaX = endX - startX
+-        val deltaY = endY - startY
+-        val lengthSquared = deltaX * deltaX + deltaY * deltaY
+-        if (lengthSquared <= 0.0001) {
+-            return kotlin.math.sqrt(startX * startX + startY * startY)
+-        }
+-        val projection = (
+-            -(startX * deltaX + startY * deltaY) / lengthSquared
+-            ).coerceIn(0.0, 1.0)
+-        val closestX = startX + projection * deltaX
+-        val closestY = startY + projection * deltaY
+-        return kotlin.math.sqrt(closestX * closestX + closestY * closestY)
+-    }
+-
+     private fun ensureNativeRoute(force: Boolean = false, reason: String) {
+         if (disposed) return
+         val now = SystemClock.elapsedRealtime()
+@@ -2084,18 +1543,10 @@ private class RiderXEmbeddedFreeDriveMap(
+         }
+         val destination = pointFrom(arguments["destination"]) ?: return
+         val enhancedLocation = latestEnhancedLocation ?: return
+-        val rerouting = reason == "off_route" ||
+-            reason == "corridor_watchdog" ||
+-            reason == "request_timeout"
+-        val rawLocation = latestRawLocation?.takeIf { raw ->
+-            val age = kotlin.math.abs(raw.timestamp - enhancedLocation.timestamp)
+-            val accuracy = raw.horizontalAccuracy ?: 100.0
+-            age <= 5_000L && accuracy <= 60.0
+-        }
+-        // Em reroute, a origem vem do GPS bruto recente para não continuar
+-        // presa por map matching na via antiga. Na navegação normal o puck e a
+-        // câmera seguem exclusivamente a posição aprimorada.
+-        val location = if (rerouting) rawLocation ?: enhancedLocation else enhancedLocation
++        // Solicitações iniciais e mudança de destino usam a mesma posição
++        // aprimorada que alimenta o puck. Saída de rota e reroute são tratados
++        // internamente pelo Mapbox Navigation SDK.
++        val location = enhancedLocation
+         val key = destinationKey(arguments) ?: return
+         if (!force && requestedDestinationKey == key && navigation.getNavigationRoutes().isNotEmpty()) {
+             return
+@@ -2107,10 +1558,6 @@ private class RiderXEmbeddedFreeDriveMap(
+         nativeRouteRequestStartedAtMillis = now
+         val revision = ++nativeRouteRequestRevision
+         val origin = Point.fromLngLat(location.longitude, location.latitude)
+-        // Ao recalcular depois de uma saída de rota, não restringimos a origem
+-        // ao rumo antigo. A via errada pode estar no sentido oposto ou exigir
+-        // retorno; uma tolerância estreita fazia algumas requests não acharem
+-        // a rota mais próxima.
+         val useDepartureBearing = reason == "initial" || reason == "destination_changed"
+         val bearing = location.bearing
+             ?.takeIf { useDepartureBearing && it.isFinite() }
+@@ -2255,31 +1702,8 @@ private class RiderXEmbeddedFreeDriveMap(
+         lastNativeRouteSignature = "${primary.id}:${geometry.hashCode()}:${geometry.length}"
+         renderedRouteSignature = null
+         offRoute = false
+-        ++offRouteRevision
+-        routeCorridorMissStartedAtMillis = 0L
+-        lastRouteCorridorCheckAtMillis = 0L
+-        lastNearestRouteSegmentIndex = 0
+-        renderedProgressSegmentIndex = 0
+-        lastProgressRenderAtMillis = 0L
+-        lastProgressRenderLocation = null
+-        rerouteCandidateSamples = 0
+-        if (rerouted) {
+-            rerouteCompletedCount += 1
+-            rerouteState = RiderXRerouteState.COOLDOWN
+-            val cooldownRevision = offRouteRevision
+-            mapView.postDelayed({
+-                if (
+-                    disposed ||
+-                    rerouteState != RiderXRerouteState.COOLDOWN ||
+-                    cooldownRevision != offRouteRevision
+-                ) {
+-                    return@postDelayed
+-                }
+-                rerouteState = RiderXRerouteState.IDLE
+-            }, 8_000L)
+-        } else {
+-            rerouteState = RiderXRerouteState.IDLE
+-        }
++        if (rerouted) rerouteCompletedCount += 1
++        rerouteState = RiderXRerouteState.IDLE
+ 
+         viewportDataSource.onRouteChanged(primary)
+         viewportDataSource.evaluate()
+diff --git a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
+index 3e9698b1d824327bb6cddd34242fa661e2d904a3..c953b7edc7f4abfd810378f621c6b0cf969cd602 100644
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt
+@@ -95,8 +95,6 @@ class RiderXFreeDriveActivity : AppCompatActivity() {
+             navigationLocationProvider.changePosition(
+                 location = enhancedLocation,
+                 keyPoints = locationMatcherResult.keyPoints,
+-                latLngTransitionOptions = { duration = 220L },
+-                bearingTransitionOptions = { duration = 160L },
+             )
+ 
+             viewportDataSource.onLocationChanged(enhancedLocation)
+diff --git a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
+index dccdeda1c72e65c49b93e9fd543d70b3e4afd546..78909f2933403c85aa1460e0f4229d71bd79ef75 100644
+--- a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt
+@@ -39,6 +39,7 @@ import com.mapbox.maps.plugin.PuckBearing
+ import com.mapbox.maps.plugin.animation.camera
+ import com.mapbox.maps.plugin.gestures.OnMoveListener
+ import com.mapbox.maps.plugin.gestures.gestures
++import com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener
+ import com.mapbox.maps.plugin.locationcomponent.location
+ import com.mapbox.navigation.base.ExperimentalPreviewMapboxNavigationAPI
+ import com.mapbox.navigation.base.TimeFormat
+@@ -142,6 +143,14 @@ class RiderXNavigationActivity : AppCompatActivity() {
+     private val speedInfoApi = MapboxSpeedInfoApi()
+     private val navigationLocationProvider = NavigationLocationProvider()
+ 
++    private val routeLinePositionChangedListener = OnIndicatorPositionChangedListener { point ->
++        if (!::routeLineApi.isInitialized || !::routeLineView.isInitialized) return@OnIndicatorPositionChangedListener
++        val update = routeLineApi.updateTraveledRouteLine(point)
++        binding.mapView.mapboxMap.style?.let { style ->
++            routeLineView.renderRouteLineUpdate(style, update)
++        }
++    }
++
+     private var destination: Point? = null
+     private var destinationName: String = "Destino"
+     private var rideId: String? = null
+@@ -207,8 +216,6 @@ class RiderXNavigationActivity : AppCompatActivity() {
+             navigationLocationProvider.changePosition(
+                 location = enhancedLocation,
+                 keyPoints = locationMatcherResult.keyPoints,
+-                latLngTransitionOptions = { duration = 220L },
+-                bearingTransitionOptions = { duration = 160L },
+             )
+ 
+             viewportDataSource.onLocationChanged(enhancedLocation)
+@@ -257,6 +264,11 @@ class RiderXNavigationActivity : AppCompatActivity() {
+     private val routeProgressObserver = RouteProgressObserver { routeProgress ->
+         viewportDataSource.onRouteProgressChanged(routeProgress)
+         viewportDataSource.evaluate()
++        routeLineApi.updateWithRouteProgress(routeProgress) { update ->
++            binding.mapView.mapboxMap.style?.let { style ->
++                routeLineView.renderRouteLineUpdate(style, update)
++            }
++        }
+ 
+         // Não renderizamos MapboxRouteArrow a cada atualização. O puck nativo
+         // continua apontando pelo COURSE e a route line fica totalmente estável.
+@@ -594,7 +606,7 @@ class RiderXNavigationActivity : AppCompatActivity() {
+ 
+         routeLineApi = MapboxRouteLineApi(
+             MapboxRouteLineApiOptions.Builder()
+-                .vanishingRouteLineEnabled(false)
++                .vanishingRouteLineEnabled(true)
+                 .isRouteCalloutsEnabled(false)
+                 .build()
+         )
+@@ -661,6 +673,7 @@ class RiderXNavigationActivity : AppCompatActivity() {
+         )
+         binding.mapView.location.apply {
+             setLocationProvider(navigationLocationProvider)
++            addOnIndicatorPositionChangedListener(routeLinePositionChangedListener)
+             locationPuck = LocationPuck2D(
+                 bearingImage = ImageHolder.from(
+                     com.mapbox.navigation.ui.components.R.drawable.mapbox_navigation_puck_icon
+@@ -1271,6 +1284,11 @@ class RiderXNavigationActivity : AppCompatActivity() {
+         routesWaitingForStyle = null
+         routesWaitingForStyleForce = false
+         mapStyleReady = false
++        if (::binding.isInitialized) {
++            binding.mapView.location.removeOnIndicatorPositionChangedListener(
++                routeLinePositionChangedListener
++            )
++        }
+         if (::maneuverApi.isInitialized) maneuverApi.cancel()
+         if (::routeLineApi.isInitialized) routeLineApi.cancel()
+         if (::routeLineView.isInitialized) routeLineView.cancel()
+diff --git a/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..15bb185e835f3582d3894d316fcadfa85517bb1a
+--- /dev/null
++++ b/apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt
+@@ -0,0 +1,194 @@
++package com.insiders.riderxdriver
++
++import android.content.Context
++import android.graphics.Color
++import com.mapbox.geojson.Point
++import com.mapbox.maps.MapView
++import com.mapbox.maps.Style
++import com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener
++import com.mapbox.maps.plugin.locationcomponent.location
++import com.mapbox.navigation.base.ExperimentalPreviewMapboxNavigationAPI
++import com.mapbox.navigation.base.route.NavigationRoute
++import com.mapbox.navigation.core.MapboxNavigation
++import com.mapbox.navigation.base.trip.model.RouteProgress
++import com.mapbox.navigation.ui.maps.route.line.api.MapboxRouteLineApi
++import com.mapbox.navigation.ui.maps.route.line.api.MapboxRouteLineView
++import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineApiOptions
++import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineViewOptions
++import com.mapbox.navigation.ui.maps.route.line.model.RouteLineColorResources
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.launch
++
++/**
++ * Renderer oficial da rota navegável do RiderX.
++ *
++ * A classe não conhece Flutter, Supabase, corrida ou telemetria. Ela apenas
++ * mantém MapboxNavigation, MapboxRouteLineApi e MapboxRouteLineView em sincronia.
++ * Assim, o caminho crítico de localização/progresso permanece inteiramente
++ * nativo e compatível com o fluxo recomendado pelo Navigation SDK 3.27.0.
++ */
++@OptIn(ExperimentalPreviewMapboxNavigationAPI::class)
++internal class RiderXOfficialRouteRenderer(
++    context: Context,
++    private val mapView: MapView,
++    private val navigation: MapboxNavigation,
++    private val onAlternativeSelected: (String) -> Unit,
++    private val onRouteLineUpdateMeasured: (Long) -> Unit = {},
++) {
++    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
++    private val routeClickPadding = 30f * context.resources.displayMetrics.density
++    private val routeLineApi = MapboxRouteLineApi(
++        MapboxRouteLineApiOptions.Builder()
++            .vanishingRouteLineEnabled(true)
++            .isRouteCalloutsEnabled(false)
++            .build()
++    )
++
++    private var routeLineView: MapboxRouteLineView? = null
++    private var boundStyle: Style? = null
++    private var attached = false
++    private var disposed = false
++    private var renderRevision = 0
++    private var renderedSignature: String? = null
++
++    private val positionChangedListener = OnIndicatorPositionChangedListener { point ->
++        if (disposed) return@OnIndicatorPositionChangedListener
++        val startedNanos = System.nanoTime()
++        val update = routeLineApi.updateTraveledRouteLine(point)
++        val style = boundStyle ?: return@OnIndicatorPositionChangedListener
++        routeLineView?.renderRouteLineUpdate(style, update)
++        onRouteLineUpdateMeasured(System.nanoTime() - startedNanos)
++    }
++
++    fun attach() {
++        if (attached || disposed) return
++        attached = true
++        mapView.location.addOnIndicatorPositionChangedListener(positionChangedListener)
++    }
++
++    fun bindStyle(style: Style, darkTheme: Boolean) {
++        if (disposed) return
++        boundStyle = style
++        routeLineView?.cancel()
++        routeLineView = MapboxRouteLineView(
++            MapboxRouteLineViewOptions.Builder(mapView.context)
++                .routeLineBelowLayerId("road-label")
++                .routeLineColorResources(routeColors(darkTheme))
++                .lineDepthOcclusionFactor(0.0)
++                .displaySoftGradientForTraffic(false)
++                .build()
++        ).also { view ->
++            view.initializeLayers(style)
++            view.hideTraffic(style)
++        }
++        renderedSignature = null
++    }
++
++    fun renderRoutes(routes: List<NavigationRoute>, force: Boolean = false) {
++        if (disposed) return
++        val style = boundStyle ?: return
++        val view = routeLineView ?: return
++        if (routes.isEmpty()) {
++            clear()
++            return
++        }
++
++        val signature = routeSignature(routes)
++        if (!force && signature == renderedSignature) return
++        val revision = ++renderRevision
++        val startedNanos = System.nanoTime()
++        val alternativesMetadata = navigation.getAlternativeMetadataFor(routes)
++        routeLineApi.setNavigationRoutes(routes, alternativesMetadata) { drawData ->
++            if (disposed || revision != renderRevision || boundStyle !== style) return@setNavigationRoutes
++            view.renderRouteDrawData(style, drawData)
++            view.hideTraffic(style)
++            renderedSignature = signature
++            onRouteLineUpdateMeasured(System.nanoTime() - startedNanos)
++        }
++    }
++
++    fun updateWithRouteProgress(routeProgress: RouteProgress) {
++        if (disposed) return
++        val style = boundStyle ?: return
++        val view = routeLineView ?: return
++        val startedNanos = System.nanoTime()
++        routeLineApi.updateWithRouteProgress(routeProgress) { update ->
++            if (!disposed && boundStyle === style) {
++                view.renderRouteLineUpdate(style, update)
++                onRouteLineUpdateMeasured(System.nanoTime() - startedNanos)
++            }
++        }
++    }
++
++    fun selectClosestRoute(point: Point) {
++        if (disposed || navigation.getNavigationRoutes().size < 2) return
++        mainScope.launch {
++            routeLineApi.findClosestRoute(
++                point,
++                mapView.mapboxMap,
++                routeClickPadding,
++            ) { result ->
++                if (disposed) return@findClosestRoute
++                val selected = result.value?.navigationRoute ?: return@findClosestRoute
++                val primary = routeLineApi.getPrimaryNavigationRoute()
++                if (selected == primary) return@findClosestRoute
++
++                val reordered = routeLineApi.getNavigationRoutes()
++                    .filterNot { it == selected }
++                    .toMutableList()
++                    .apply { add(0, selected) }
++                navigation.setNavigationRoutes(reordered)
++                onAlternativeSelected(selected.id)
++            }
++        }
++    }
++
++    fun clear() {
++        if (disposed) return
++        val style = boundStyle ?: return
++        val view = routeLineView ?: return
++        ++renderRevision
++        renderedSignature = null
++        routeLineApi.clearRouteLine { clearValue ->
++            if (!disposed && boundStyle === style) {
++                view.renderClearRouteLineValue(style, clearValue)
++            }
++        }
++    }
++
++    fun cancel() {
++        if (disposed) return
++        disposed = true
++        ++renderRevision
++        if (attached) {
++            mapView.location.removeOnIndicatorPositionChangedListener(positionChangedListener)
++            attached = false
++        }
++        mainScope.cancel()
++        routeLineApi.cancel()
++        routeLineView?.cancel()
++        routeLineView = null
++        boundStyle = null
++    }
++
++    private fun routeSignature(routes: List<NavigationRoute>): String = routes.joinToString("|") { route ->
++        val geometry = route.directionsRoute.geometry().orEmpty()
++        "${route.id}:${geometry.length}:${geometry.hashCode()}"
++    }
++
++    private fun routeColors(darkTheme: Boolean): RouteLineColorResources {
++        val primary = if (darkTheme) Color.rgb(242, 112, 22) else Color.rgb(96, 58, 243)
++        val casing = if (darkTheme) Color.rgb(51, 35, 21) else Color.argb(235, 255, 255, 255)
++        val alternative = if (darkTheme) Color.rgb(210, 216, 224) else Color.rgb(80, 88, 102)
++        val alternativeCasing = if (darkTheme) Color.rgb(27, 31, 38) else Color.WHITE
++        return RouteLineColorResources.Builder()
++            .routeDefaultColor(primary)
++            .routeCasingColor(casing)
++            .alternativeRouteDefaultColor(alternative)
++            .alternativeRouteCasingColor(alternativeCasing)
++            .build()
++    }
++}
+diff --git a/apps/driver_app/lib/controllers/driver_controller.dart b/apps/driver_app/lib/controllers/driver_controller.dart
+index fd9ce4f3067d1d859c5018ecc0bb5fe84f1556e4..c21e737fe2ceda2e35c015e5609dceb68ece15ec 100644
+--- a/apps/driver_app/lib/controllers/driver_controller.dart
++++ b/apps/driver_app/lib/controllers/driver_controller.dart
+@@ -15,6 +15,15 @@ import '../services/supabase_service.dart';
+ import '../utils/live_route_tracker.dart';
+ import '../widgets/map_models.dart';
+ 
++enum _NativeLocationPipelineState {
++  inactive,
++  nativeActive,
++  nativeSuspectedStall,
++  fallbackStarting,
++  fallbackActive,
++  nativeRecovering,
++}
++
+ class _LocationUploadSample {
+   final double latitude;
+   final double longitude;
+@@ -92,6 +101,8 @@ class DriverController extends ChangeNotifier {
+   String? _pendingAutomaticNavigationRideId;
+   bool _nativeGuidanceActive = false;
+   bool _nativeTelemetryFallbackActive = false;
++  _NativeLocationPipelineState _nativeLocationPipelineState =
++      _NativeLocationPipelineState.inactive;
+   Timer? _nativeTelemetryWatchdog;
+   DateTime? _lastNativeTelemetryAt;
+   DateTime? _lastNativeTelemetryRecordedAt;
+@@ -176,6 +187,7 @@ class DriverController extends ChangeNotifier {
+     if (active) {
+       _resetOffRouteCandidate(resetLastPosition: true);
+       _nativeTelemetryFallbackActive = false;
++      _nativeLocationPipelineState = _NativeLocationPipelineState.nativeActive;
+       _queuedLocation = _queuedLocation?.source == 'mapbox_enhanced'
+           ? _queuedLocation
+           : null;
+@@ -186,6 +198,7 @@ class DriverController extends ChangeNotifier {
+       _nativeTelemetryWatchdog?.cancel();
+       _nativeTelemetryWatchdog = null;
+       _nativeTelemetryFallbackActive = false;
++      _nativeLocationPipelineState = _NativeLocationPipelineState.inactive;
+       nativeOffRoute = false;
+       nativeRouteProgressStale = false;
+       _stopDebugNavigationMetrics();
+@@ -217,10 +230,15 @@ class DriverController extends ChangeNotifier {
+     _lastNativeTelemetryRecordedAt = recordedAt;
+     _nativeTelemetryEvents++;
+ 
+-    if (_nativeTelemetryFallbackActive) {
++    if (_nativeTelemetryFallbackActive ||
++        _nativeLocationPipelineState ==
++            _NativeLocationPipelineState.nativeSuspectedStall) {
++      _nativeLocationPipelineState =
++          _NativeLocationPipelineState.nativeRecovering;
+       _nativeTelemetryFallbackActive = false;
+       _cancelGeolocatorPipeline();
+     }
++    _nativeLocationPipelineState = _NativeLocationPipelineState.nativeActive;
+     _armNativeTelemetryWatchdog();
+ 
+     final normalizedBearing =
+@@ -297,20 +315,50 @@ class DriverController extends ChangeNotifier {
+     _nativeTelemetryWatchdog?.cancel();
+     if (!_nativeGuidanceActive) return;
+ 
+-    _nativeTelemetryWatchdog = Timer(const Duration(seconds: 4), () {
++    _nativeTelemetryWatchdog = Timer(const Duration(seconds: 8), () {
+       if (!_nativeGuidanceActive) return;
+       final last = _lastNativeTelemetryAt;
+-      final stale = last == null ||
+-          DateTime.now().difference(last) >= const Duration(seconds: 4);
+-      if (!stale) {
++      final staleFor = last == null
++          ? const Duration(days: 1)
++          : DateTime.now().difference(last);
++      if (staleFor < const Duration(seconds: 8)) {
++        _nativeLocationPipelineState =
++            _NativeLocationPipelineState.nativeActive;
+         _armNativeTelemetryWatchdog();
+         return;
+       }
+ 
+-      if (!_nativeTelemetryFallbackActive) {
+-        _nativeTelemetryFallbackActive = true;
+-        _nativeFallbackActivations++;
+-        _startLocationLoop();
++      if (_nativeLocationPipelineState ==
++          _NativeLocationPipelineState.nativeActive) {
++        _nativeLocationPipelineState =
++            _NativeLocationPipelineState.nativeSuspectedStall;
++        _nativeTelemetryWatchdog = Timer(const Duration(seconds: 3), () {
++          if (!_nativeGuidanceActive) return;
++          final confirmationLast = _lastNativeTelemetryAt;
++          final confirmationStaleFor = confirmationLast == null
++              ? const Duration(days: 1)
++              : DateTime.now().difference(confirmationLast);
++          if (confirmationStaleFor < const Duration(seconds: 11)) {
++            _nativeLocationPipelineState =
++                _NativeLocationPipelineState.nativeActive;
++            _armNativeTelemetryWatchdog();
++            return;
++          }
++
++          _nativeLocationPipelineState =
++              _NativeLocationPipelineState.fallbackStarting;
++          _nativeTelemetryFallbackActive = true;
++          _nativeFallbackActivations++;
++          _startLocationLoop();
++          _nativeLocationPipelineState =
++              _NativeLocationPipelineState.fallbackActive;
++        });
++        return;
++      }
++
++      if (_nativeTelemetryFallbackActive) {
++        _nativeLocationPipelineState =
++            _NativeLocationPipelineState.fallbackActive;
+       }
+     });
+   }
+@@ -1058,7 +1106,7 @@ class DriverController extends ChangeNotifier {
+     debugPrint(
+       '[RiderXFlutterNavMetrics] nativeEvents=$_nativeTelemetryEvents '
+       'nativeDiscarded=$_nativeTelemetryDiscarded nativeAgeMs=$nativeAgeMs '
+-      'fallbacks=$_nativeFallbackActivations source=$currentLocationSource '
++      'fallbacks=$_nativeFallbackActivations source=$currentLocationSource pipeline=${_nativeLocationPipelineState.name} '
+       'uploadsSent=$_locationUploadsSent uploadsDiscarded=$_locationUploadsDiscarded '
+       'uiNotifications=$_locationUiNotifications mapBuilds=$_navigationMapBuilds '
+       'uploadInFlight=$_locationUploadInFlight queued=${_queuedLocation != null}',
+@@ -2358,6 +2406,7 @@ class DriverController extends ChangeNotifier {
+     _pendingAutomaticNavigationRideId = null;
+     _nativeGuidanceActive = false;
+     _nativeTelemetryFallbackActive = false;
++    _nativeLocationPipelineState = _NativeLocationPipelineState.inactive;
+     _nativeTelemetryWatchdog?.cancel();
+     _nativeTelemetryWatchdog = null;
+     _lastNativeTelemetryAt = null;
+diff --git a/artifacts/validation/APK_NOT_GENERATED.txt b/artifacts/validation/APK_NOT_GENERATED.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc334e2e850083d37bc9d71b3aaeddc32eda4a89
+--- /dev/null
++++ b/artifacts/validation/APK_NOT_GENERATED.txt
+@@ -0,0 +1,3 @@
++O APK debug não foi gerado neste ambiente.
++Motivo: Flutter não está instalado e o Gradle Wrapper não conseguiu baixar Gradle 8.13 por restrição de rede da sandbox.
++Use scripts\validate_hotfix_10_40_31_mapbox_official_flow.ps1 -Action all no ambiente Windows do projeto.
+diff --git a/artifacts/validation/BUILD_AND_TEST_STATUS.md b/artifacts/validation/BUILD_AND_TEST_STATUS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..45bf864dcd1eada16cf005914a62d4d521403a30
+--- /dev/null
++++ b/artifacts/validation/BUILD_AND_TEST_STATUS.md
+@@ -0,0 +1,20 @@
++# Build e teste — Hotfix 10.40.31
++
++## Executado
++
++- Validador estrutural: **PASS — 52 verificações**.
++- Aplicação limpa do patch sobre o Hotfix 10.40.30: **PASS**.
++- Delimitadores Kotlin/Dart: **PASS**.
++- Busca por animação longa, previsão, bearing paralelo, watchdog de corredor e rastro: **PASS — ausentes**.
++
++## Bloqueado pelo ambiente
++
++- `flutter pub get`: Flutter não instalado.
++- `flutter analyze`: Flutter/Dart não instalados.
++- `:app:compileDebugKotlin`: Gradle Wrapper tentou baixar Gradle 8.13, mas a sandbox não resolve `services.gradle.org`.
++- `flutter build apk --debug`: Flutter não instalado.
++- Teste em aparelho/rua: nenhum dispositivo Android conectado.
++
++## Resultado
++
++Nenhum APK foi gerado ou apresentado como validado sem compilação real. Execute `scripts/validate_hotfix_10_40_31_mapbox_official_flow.ps1 -Action all` no Windows com Flutter, Gradle e token Mapbox configurados.
+diff --git a/artifacts/validation/compile_debug_kotlin_environment_failure.log b/artifacts/validation/compile_debug_kotlin_environment_failure.log
+new file mode 100644
+index 0000000000000000000000000000000000000000..079016646bb3705d202c8a53998e66f624e21beb
+--- /dev/null
++++ b/artifacts/validation/compile_debug_kotlin_environment_failure.log
+@@ -0,0 +1,28 @@
++Downloading https://services.gradle.org/distributions/gradle-8.13-bin.zip
++
++Exception in thread "main" java.net.UnknownHostException: services.gradle.org
++	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:567)
++	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
++	at java.base/java.net.Socket.connect(Socket.java:751)
++	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
++	at java.base/sun.security.ssl.BaseSSLSocketImpl.connect(BaseSSLSocketImpl.java:181)
++	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:183)
++	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:531)
++	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:636)
++	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:264)
++	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:377)
++	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1257)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1143)
++	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1705)
++	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1629)
++	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:223)
++	at org.gradle.wrapper.Download.downloadInternal(Download.java:58)
++	at org.gradle.wrapper.Download.download(Download.java:44)
++	at org.gradle.wrapper.Install$1.call(Install.java:61)
++	at org.gradle.wrapper.Install$1.call(Install.java:48)
++	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:65)
++	at org.gradle.wrapper.Install.createDist(Install.java:48)
++	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:128)
++	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)
+diff --git a/artifacts/validation/structure.log b/artifacts/validation/structure.log
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e3a3eff5ec74abc5e930e0c715eaa7806dbf923
+--- /dev/null
++++ b/artifacts/validation/structure.log
+@@ -0,0 +1 @@
++Hotfix 10.40.31 validado: 52 verificações estruturais aprovadas.
+diff --git a/docs/HOTFIX_10_40_31_MAPBOX_OFFICIAL_FLOW_NO_TRAIL.md b/docs/HOTFIX_10_40_31_MAPBOX_OFFICIAL_FLOW_NO_TRAIL.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ade578324f9e8f5fb53e8cc9cbf43a8f4bde3bf
+--- /dev/null
++++ b/docs/HOTFIX_10_40_31_MAPBOX_OFFICIAL_FLOW_NO_TRAIL.md
+@@ -0,0 +1,365 @@
++# RiderX Hotfix 10.40.31 — Mapbox Official Flow sem rastro
++
++## Escopo
++
++Refatoração da navegação Android do `driver_app` para aproximar o `PlatformView` principal do fluxo oficial do Mapbox Navigation SDK v3, preservando a UI Flutter e as integrações RiderX. Conforme solicitado nesta etapa, o **rastro percorrido RiderX foi removido** para reduzir processamento, memória e mutações de geometria.
++
++Não foram alterados pagamentos, autenticação, aceite de chamadas, regras financeiras ou o desenho dos cards Flutter.
++
++## 1. Diagnóstico antes da alteração
++
++### Versão real instalada
++
++O `apps/driver_app/android/app/build.gradle.kts` fixa Mapbox Navigation SDK **3.27.0**:
++
++- `android-ndk27:3.27.0`;
++- `ui-maps-ndk27:3.27.0`;
++- `voice-ndk27:3.27.0`;
++- `tripdata-ndk27:3.27.0`;
++- `ui-components-ndk27:3.27.0`.
++
++O repositório oficial enviado como referência usa `3.11.6`. Portanto, o hotfix reaproveita o **padrão arquitetural** dos exemplos e mantém as APIs já disponíveis na linha 3.27.0 do RiderX, sem trocar dependências.
++
++### Observers encontrados no PlatformView
++
++| Observer | Função anterior | Situação final |
++|---|---|---|
++| `LocationObserver` | recebia raw/enhanced e iniciava animação/previsão própria | alimenta diretamente provider e viewport |
++| `RouteProgressObserver` | atualizava dados, enquanto o renderer próprio recortava a linha | atualiza viewport, route line oficial e telemetria |
++| `RoutesObserver` | convertia rotas para annotations próprias | mantém estado RiderX e entrega `NavigationRoute` ao renderer oficial |
++| `OffRouteObserver` | coexistia com watchdog de corredor e reroute complementar | apenas observa o estado oficial do SDK |
++
++### Fontes de localização encontradas
++
++1. `LocationMatcherResult.enhancedLocation` e `keyPoints` do Mapbox;
++2. raw location do Mapbox, usado por métricas e pelo antigo watchdog;
++3. Geolocator Flutter;
++4. Supabase, usado para distribuir tracking ao cliente.
++
++### Quem controlava o quê
++
++| Responsabilidade | Antes | Depois |
++|---|---|---|
++| Puck | `displayLocation` derivada + transição customizada | `enhancedLocation + keyPoints` no `NavigationLocationProvider` |
++| Bearing | filtro RiderX adicional | bearing/map matching do Mapbox |
++| Câmera | viewport com posição diferente do puck em alguns momentos | mesma `enhancedLocation` do puck |
++| Route line | `PolylineAnnotationManager` principal | `MapboxRouteLineApi/View` durante active guidance |
++| Progresso visual | recorte manual em baixa frequência | vanishing route line oficial |
++| Reroute | SDK + corredor RiderX + retries concorrentes | SDK como autoridade; retry próprio só para pedido inicial/mudança de destino |
++| ETA/distância | Mapbox e tracker Flutter em paralelo | `RouteProgress` nativo em active guidance |
++| Supabase | Geolocator ou enhanced conforme estado | enhancedLocation; fallback explícito e desacoplado |
++
++## 2. Comparativo com os exemplos oficiais
++
++| Padrão oficial | RiderX anterior | Hotfix 10.40.31 |
++|---|---|---|
++| `changePosition(enhancedLocation, keyPoints)` | criava posição visual secundária | aplicado diretamente |
++| viewport recebe a enhancedLocation | câmera podia usar outra amostra | sincronizado |
++| `RouteProgress` alimenta viewport | parcialmente aplicado | mantido e medido |
++| `RoutesObserver` alimenta route line | annotations próprias | route line oficial |
++| `updateWithRouteProgress` | corte manual da rota | aplicado |
++| `updateTraveledRouteLine` | timer/índice próprio | aplicado |
++| `findClosestRoute` | clique por annotation própria | hit test oficial |
++| observers registrados uma vez | risco de duplicidade após recriação | registro/remoção centralizados |
++
++## 3. Fluxo antigo
++
++```text
++LocationMatcherResult.enhancedLocation
++        ↓
++medir intervalo entre fixes
++        ↓
++filtrar bearing novamente
++        ↓
++criar displayLocation
++        ↓
++animar puck por até 1.350 ms
++        ↓
++agendar previsão própria
++        ↓
++NavigationLocationProvider
++
++Em paralelo:
++enhancedLocation → viewport/câmera
++raw GPS → watchdog de corredor → reroute complementar
++RouteProgress → timer/recorte manual de polyline
++Geolocator → LiveRouteTracker → progresso/ETA/Supabase
++```
++
++O puck podia permanecer quase uma amostra atrás porque a animação procurava consumir a maior parte do intervalo até o próximo fix.
++
++## 4. Fluxo novo
++
++```text
++Android Location
++        ↓
++Mapbox Navigation SDK 3.27.0
++        ↓
++LocationMatcherResult
++├── enhancedLocation
++└── keyPoints
++        ↓
++NavigationLocationProvider.changePosition
++        ↓
++puck nativo
++
++A mesma enhancedLocation
++        ↓
++MapboxNavigationViewportDataSource
++        ↓
++NavigationCamera
++
++RouteProgress
++├── viewport
++├── MapboxRouteLineApi/View
++├── ETA/distância/manobra
++└── telemetria RiderX throttled
++
++NavigationRoute(s)
++├── route line oficial
++├── alternativas
++├── seleção por findClosestRoute
++└── viewport
++
++Telemetria RiderX
++├── Flutter UI throttled
++├── fila latest-wins
++├── Supabase assíncrono
++└── client_app tracking
++```
++
++Não há rastro percorrido adicional nesta versão.
++
++## 5. APIs oficiais utilizadas
++
++- `NavigationLocationProvider`;
++- `MapboxNavigationViewportDataSource`;
++- `NavigationCamera`;
++- `MapboxRouteLineApi`;
++- `MapboxRouteLineView`;
++- `MapboxRouteLineApiOptions`;
++- `MapboxRouteLineViewOptions`;
++- `RouteLineColorResources`;
++- `LocationObserver`;
++- `RouteProgressObserver`;
++- `RoutesObserver`;
++- `OffRouteObserver`;
++- `OnIndicatorPositionChangedListener`;
++- `findClosestRoute`;
++- `getAlternativeMetadataFor`;
++- `setNavigationRoutes`.
++
++## 6. Alterações implementadas
++
++### Localização e puck
++
++- removida a duração baseada no intervalo do GPS;
++- removidos `transitionBudget`, `positionDuration` e `bearingDuration`;
++- removida `displayLocation`;
++- removido filtro adicional do bearing;
++- removida previsão/extrapolação visual RiderX;
++- `enhancedLocation + keyPoints` chegam diretamente ao provider;
++- Activities nativas também deixaram de forçar transições de 220/160 ms.
++
++### Câmera
++
++- a mesma enhancedLocation alimenta o viewport;
++- não existe comando de câmera por fix;
++- o viewport continua a receber progresso e rota;
++- gesto coloca a câmera em `IDLE`;
++- following só volta por `recenter`;
++- NAV/TOP e 2D/3D continuam mudando overrides visuais, sem trocar a fonte de posição.
++
++### Route line
++
++Foi criada `RiderXOfficialRouteRenderer.kt`, isolada de Flutter, Supabase e regras da corrida.
++
++Ela controla:
++
++- rota principal;
++- alternativas;
++- casing e cores RiderX;
++- atualização atômica de rotas;
++- vanishing route line;
++- atualização por `RouteProgress`;
++- restauração após reload de style;
++- seleção de alternativa por hit test oficial;
++- cancelamento e remoção do listener no lifecycle.
++
++O renderer por `PolylineAnnotationManager` permanece somente como fallback visual temporário quando ainda não existe uma `NavigationRoute` nativa. Ele é limpo assim que a rota oficial fica disponível.
++
++### Rastro
++
++Foram removidos:
++
++- buffer `traveledTrailPoints`;
++- chunks do rastro;
++- contadores e timers do rastro;
++- renderização da camada percorrida;
++- reconstrução do histórico em cada atualização.
++
++A parte já percorrida da rota é tratada apenas pelo vanishing route line oficial.
++
++### Reroute e off-route
++
++- removido o watchdog próprio de corredor;
++- removida varredura de segmento em raw GPS;
++- removido reroute forçado disparado em paralelo;
++- `OffRouteObserver` apenas publica o estado do SDK;
++- `RoutesObserver` aplica atomicamente a rota devolvida pelo Mapbox;
++- retries RiderX permanecem apenas no pedido inicial/mudança de destino quando o router não responde.
++
++### Flutter, Geolocator e Supabase
++
++- Geolocator é cancelado durante active guidance normal;
++- fallback passa por estados explícitos: `nativeActive`, `nativeSuspectedStall`, `fallbackStarting`, `fallbackActive`, `nativeRecovering`;
++- stall precisa de 8 segundos + confirmação de 3 segundos;
++- qualquer telemetria Mapbox válida cancela imediatamente o fallback;
++- o tracker Dart só avança a rota quando a navegação nativa não está ativa ou o fallback foi confirmado;
++- fila de upload continua com tamanho efetivo 1 e política latest-wins;
++- fonte enviada durante active guidance: `mapbox_enhanced`.
++
++### Métricas
++
++Log Android `RiderXNavMetrics`, em janelas de 10 segundos:
++
++- idade média/máxima da enhancedLocation;
++- intervalo entre fixes;
++- precisão e velocidade;
++- distância raw versus enhanced;
++- tempo médio/máximo de `changePosition`;
++- tempo médio/máximo de atualização do viewport;
++- tempo médio/máximo da route line;
++- custo do fallback renderer;
++- callback total;
++- eventos Flutter;
++- reroutes;
++- observers/listeners ativos esperados;
++- memória usada;
++- frames acima de 16,6 ms, 33 ms e 50 ms.
++
++Log Flutter `RiderXFlutterNavMetrics`:
++
++- eventos aceitos/descartados;
++- idade da telemetria;
++- estado do pipeline;
++- ativações de fallback;
++- uploads enviados/descartados;
++- notificações de UI;
++- rebuilds do mapa;
++- request em voo/fila.
++
++## 7. Arquivos alterados
++
++1. `apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXEmbeddedFreeDriveMap.kt`
++2. `apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXOfficialRouteRenderer.kt` — novo
++3. `apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXNavigationActivity.kt`
++4. `apps/driver_app/android/app/src/main/kotlin/com/insiders/riderxdriver/RiderXFreeDriveActivity.kt`
++5. `apps/driver_app/lib/controllers/driver_controller.dart`
++6. `scripts/apply_hotfix_10_40_31_mapbox_official_flow.ps1` — novo
++7. `scripts/validate_hotfix_10_40_31_mapbox_official_flow.ps1` — novo
++8. `scripts/verify_hotfix_10_40_31.py` — novo
++9. este relatório.
++
++## 8. Funcionalidades preservadas
++
++- UI Flutter e cards;
++- NAV/TOP;
++- 2D/3D;
++- claro/escuro;
++- Mapbox Standard;
++- prédios 3D;
++- puck nativo e seta simples;
++- recentralização manual;
++- rota principal e alternativas;
++- toque em alternativa;
++- vanishing route line;
++- ETA, distância, progresso e instruções;
++- reroute/off-route do Mapbox;
++- voz existente;
++- telemetria Flutter;
++- Supabase e acompanhamento do cliente;
++- free drive;
++- active guidance;
++- estado de chegada e fluxo da corrida.
++
++Exceção deliberada: o rastro translúcido RiderX não foi preservado, conforme a solicitação desta etapa.
++
++## 9. Validação executada neste ambiente
++
++### Concluído
++
++- auditoria do Gradle e do código;
++- comparação com os exemplos oficiais enviados;
++- verificação estrutural automatizada;
++- busca por símbolos removidos;
++- validação de delimitadores Kotlin/Dart;
++- geração de patch e ZIP;
++- confirmação de que o caminho normal não contém animação longa, previsão, filtro de bearing, corredor próprio ou rastro.
++
++### Não executado neste ambiente
++
++- `flutter pub get`;
++- `flutter analyze`;
++- `:app:compileDebugKotlin` completo;
++- `flutter build apk --debug`;
++- teste em aparelho e teste em rua.
++
++Motivos objetivos:
++
++- não há executável Flutter/Dart instalado no ambiente;
++- o Gradle Wrapper tentou obter Gradle 8.13 em `services.gradle.org`, mas a sandbox não possui acesso de rede para esse download;
++- não há dispositivo Android ligado.
++
++Nenhum APK foi fabricado ou marcado como aprovado sem compilação real.
++
++## 10. Plano de teste obrigatório no Windows/aparelho
++
++Execute:
++
++```powershell
++powershell -ExecutionPolicy Bypass `
++  -File .\scripts\validate_hotfix_10_40_31_mapbox_official_flow.ps1 `
++  -Action all
++```
++
++Depois valide os 30 cenários do prompt, com atenção especial a:
++
++- reta a 30/50/80 km/h;
++- esquina de 90 graus e rotatória;
++- rua paralela;
++- off-route/reroute;
++- troca de alternativa;
++- NAV/TOP e 2D/3D;
++- reload do Standard;
++- gesto e recentralização;
++- background/foreground;
++- segunda corrida;
++- 30 minutos de uso;
++- cliente acompanhando o motorista.
++
++Colete `RiderXNavMetrics` e `RiderXFlutterNavMetrics` antes e depois na mesma rota e aparelho.
++
++## 11. Critérios que precisam ser confirmados em rua
++
++- puck não permanece uma amostra atrás;
++- puck e câmera não divergem;
++- a seta não corta a curva tarde;
++- route line não pisca no reroute;
++- alternativa selecionada torna-se principal sem flash;
++- não há regressão no Standard/3D;
++- fallback Geolocator não ativa em operação normal;
++- memória e listeners não crescem após segunda corrida;
++- cliente recebe a mesma enhancedLocation publicada pelo motorista.
++
++## 12. Riscos restantes
++
++1. O repositório oficial enviado está em 3.11.6, enquanto o RiderX está em 3.27.0; as APIs usadas já existem no projeto, mas a compilação Kotlin local precisa confirmar as assinaturas finais do pacote NDK 27.
++2. O `routeLineBelowLayerId("road-label")` depende do style; no Mapbox Standard o componente usa o slot compatível do style. Deve ser conferido visualmente em claro/escuro.
++3. O fallback de polyline Flutter permanece para a janela anterior à primeira `NavigationRoute`; ele não recebe progresso e é removido quando a rota oficial chega.
++4. A qualidade final depende da cadência/precisão GNSS do aparelho e deve ser comparada na mesma rota usada no diagnóstico anterior.
++5. Build, APK e métricas reais não podem ser declarados aprovados até a execução do script e dos testes físicos.
++
++## 13. Regra final aplicada
++
++> O Mapbox controla localização, puck, câmera, progresso, route line, off-route e reroute. O RiderX observa, personaliza e integra, sem inserir processamento no caminho crítico visual.
+diff --git a/scripts/apply_hotfix_10_40_31_mapbox_official_flow.ps1 b/scripts/apply_hotfix_10_40_31_mapbox_official_flow.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..28f055d708caa46bbb6e3fad41a19a3d636016b5
+--- /dev/null
++++ b/scripts/apply_hotfix_10_40_31_mapbox_official_flow.ps1
+@@ -0,0 +1,45 @@
++param(
++  [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
++  [string]$PatchFile = (Join-Path (Split-Path -Parent $PSScriptRoot) "patches\RiderX_Hotfix_10_40_31_Mapbox_Official_Flow_No_Trail.patch"),
++  [switch]$CheckOnly
++)
++
++$ErrorActionPreference = "Stop"
++$ProjectRoot = (Resolve-Path $ProjectRoot).Path
++if (-not (Test-Path $PatchFile -PathType Leaf)) {
++  throw "Patch não encontrado: ${PatchFile}"
++}
++if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
++  throw "Git não encontrado no PATH. Instale o Git for Windows para aplicar o patch de forma segura."
++}
++
++Push-Location $ProjectRoot
++try {
++  Write-Host "RiderX Hotfix 10.40.31 - Mapbox Official Flow sem rastro"
++  git apply --check --whitespace=error-all $PatchFile
++  if ($LASTEXITCODE -ne 0) {
++    throw "O patch não é compatível com esta base ou já foi aplicado."
++  }
++
++  if ($CheckOnly) {
++    Write-Host "Patch compatível. Nenhum arquivo foi alterado."
++    exit 0
++  }
++
++  git apply --whitespace=fix $PatchFile
++  if ($LASTEXITCODE -ne 0) {
++    throw "Falha ao aplicar o patch."
++  }
++
++  $Verifier = Join-Path $ProjectRoot "scripts\verify_hotfix_10_40_31.py"
++  if ((Test-Path $Verifier) -and (Get-Command python -ErrorAction SilentlyContinue)) {
++    python $Verifier
++    if ($LASTEXITCODE -ne 0) {
++      throw "A validação estrutural falhou após aplicar o patch."
++    }
++  }
++
++  Write-Host "Hotfix 10.40.31 aplicado com sucesso."
++} finally {
++  Pop-Location
++}
+diff --git a/scripts/validate_hotfix_10_40_31_mapbox_official_flow.ps1 b/scripts/validate_hotfix_10_40_31_mapbox_official_flow.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..cf94a5844925d356f412de4e1b93732a18c57383
+--- /dev/null
++++ b/scripts/validate_hotfix_10_40_31_mapbox_official_flow.ps1
+@@ -0,0 +1,69 @@
++param(
++  [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
++  [ValidateSet("structure", "analyze", "kotlin", "apk", "all")]
++  [string]$Action = "all"
++)
++
++$ErrorActionPreference = "Stop"
++$ProjectRoot = (Resolve-Path $ProjectRoot).Path
++$DriverApp = Join-Path $ProjectRoot "apps\driver_app"
++$Android = Join-Path $DriverApp "android"
++$Artifacts = Join-Path $ProjectRoot "artifacts\validation"
++New-Item -ItemType Directory -Force -Path $Artifacts | Out-Null
++
++function Invoke-Checked([string]$Label, [scriptblock]$Command) {
++  Write-Host "`n== ${Label} =="
++  & $Command
++  if ($LASTEXITCODE -ne 0) {
++    throw "Falha em ${Label}. Código: $LASTEXITCODE"
++  }
++}
++
++function Require-Command([string]$Name) {
++  if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
++    throw "Comando obrigatório não encontrado: ${Name}"
++  }
++}
++
++$Verifier = Join-Path $ProjectRoot "scripts\verify_hotfix_10_40_31.py"
++if (-not (Test-Path $Verifier -PathType Leaf)) {
++  throw "Validador estrutural ausente: ${Verifier}"
++}
++Require-Command "python"
++Invoke-Checked "Validação estrutural" { python $Verifier 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "structure.log") }
++
++if ($Action -eq "structure") { exit 0 }
++Require-Command "flutter"
++
++if ($Action -in @("analyze", "all")) {
++  if (Test-Path (Join-Path $ProjectRoot "pubspec.yaml")) {
++    Push-Location $ProjectRoot
++    try {
++      Invoke-Checked "flutter pub get (raiz)" { flutter pub get 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "root_pub_get.log") }
++      Invoke-Checked "flutter analyze (raiz)" { flutter analyze 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "root_analyze.log") }
++    } finally { Pop-Location }
++  }
++
++  Push-Location $DriverApp
++  try {
++    Invoke-Checked "flutter clean (driver_app)" { flutter clean 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "driver_clean.log") }
++    Invoke-Checked "flutter pub get (driver_app)" { flutter pub get 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "driver_pub_get.log") }
++    Invoke-Checked "flutter analyze (driver_app)" { flutter analyze 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "driver_analyze.log") }
++  } finally { Pop-Location }
++}
++
++if ($Action -in @("kotlin", "all")) {
++  Push-Location $Android
++  try {
++    Invoke-Checked "compileDebugKotlin" { .\gradlew.bat :app:compileDebugKotlin --stacktrace 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "compile_debug_kotlin.log") }
++  } finally { Pop-Location }
++}
++
++if ($Action -in @("apk", "all")) {
++  Push-Location $DriverApp
++  try {
++    Invoke-Checked "flutter build apk --debug" { flutter build apk --debug 2>&1 | Tee-Object -FilePath (Join-Path $Artifacts "build_apk_debug.log") }
++  } finally { Pop-Location }
++}
++
++Write-Host "`nValidação concluída. Logs: ${Artifacts}"
+diff --git a/scripts/verify_hotfix_10_40_31.py b/scripts/verify_hotfix_10_40_31.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..91752f3ea9752dec1aa9ea61348b85b8452eb92b
+--- /dev/null
++++ b/scripts/verify_hotfix_10_40_31.py
+@@ -0,0 +1,161 @@
++from __future__ import annotations
++
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++APP = ROOT / "apps/driver_app"
++NATIVE_DIR = APP / "android/app/src/main/kotlin/com/insiders/riderxdriver"
++EMBEDDED = NATIVE_DIR / "RiderXEmbeddedFreeDriveMap.kt"
++RENDERER = NATIVE_DIR / "RiderXOfficialRouteRenderer.kt"
++NAV_ACTIVITY = NATIVE_DIR / "RiderXNavigationActivity.kt"
++FREE_ACTIVITY = NATIVE_DIR / "RiderXFreeDriveActivity.kt"
++CONTROLLER = APP / "lib/controllers/driver_controller.dart"
++GRADLE = APP / "android/app/build.gradle.kts"
++REPORT = ROOT / "docs/HOTFIX_10_40_31_MAPBOX_OFFICIAL_FLOW_NO_TRAIL.md"
++
++for path in (EMBEDDED, RENDERER, NAV_ACTIVITY, FREE_ACTIVITY, CONTROLLER, GRADLE, REPORT):
++    if not path.is_file():
++        raise SystemExit(f"Arquivo obrigatório ausente: {path.relative_to(ROOT)}")
++
++embedded = EMBEDDED.read_text(encoding="utf-8")
++renderer = RENDERER.read_text(encoding="utf-8")
++nav_activity = NAV_ACTIVITY.read_text(encoding="utf-8")
++free_activity = FREE_ACTIVITY.read_text(encoding="utf-8")
++controller = CONTROLLER.read_text(encoding="utf-8")
++gradle = GRADLE.read_text(encoding="utf-8")
++
++checks = {
++    "SDK 3.27.0 navigation": 'android-ndk27:3.27.0' in gradle,
++    "SDK 3.27.0 ui-maps": 'ui-maps-ndk27:3.27.0' in gradle,
++    "renderer oficial criado": "class RiderXOfficialRouteRenderer" in renderer,
++    "route line API": "MapboxRouteLineApi(" in renderer,
++    "route line view": "MapboxRouteLineView(" in renderer,
++    "vanishing route line": ".vanishingRouteLineEnabled(true)" in renderer,
++    "progress atualiza route line": "updateWithRouteProgress(routeProgress)" in renderer,
++    "posição atualiza vanishing": "updateTraveledRouteLine(point)" in renderer,
++    "rotas e alternativas oficiais": "setNavigationRoutes(routes, alternativesMetadata)" in renderer,
++    "seleção de alternativa oficial": "findClosestRoute(" in renderer,
++    "renderer ligado ao PlatformView": "RiderXOfficialRouteRenderer(" in embedded,
++    "enhanced location direta": "location = enhancedLocation" in embedded,
++    "key points diretos": "keyPoints = keyPoints" in embedded,
++    "mesma localização no viewport": "viewportDataSource.onLocationChanged(enhancedLocation)" in embedded,
++    "progress no viewport": "viewportDataSource.onRouteProgressChanged(routeProgress)" in embedded,
++    "rota no viewport": "viewportDataSource.onRouteChanged(primary)" in embedded,
++    "camera por NavigationCamera": "private val navigationCamera = NavigationCamera(" in embedded,
++    "recentrar manual": '"recenter" ->' in embedded and "cameraDetachedByGesture = false" in embedded,
++    "gesto suspende following": "navigationCamera.requestNavigationCameraToIdle()" in embedded,
++    "SDK reroute habilitado": "navigation.setRerouteEnabled(true)" in embedded,
++    "off-route somente observado": '"source" to "mapbox_sdk"' in embedded,
++    "telemetria após changePosition": embedded.index("navigationLocationProvider.changePosition(") < embedded.index("emitThrottledNativeTelemetry("),
++    "telemetria mapbox enhanced": '"source" to "mapbox_enhanced"' in embedded,
++    "telemetria agrupada": '"nativeNavigationTelemetry"' in embedded,
++    "fila latest wins Flutter": "_queuedLocation" in controller and "_queueLocationForUpload" in controller,
++    "estado explícito de fallback": "enum _NativeLocationPipelineState" in controller,
++    "fallback com suspeita e confirmação": "nativeSuspectedStall" in controller and "fallbackStarting" in controller,
++    "recuperação cancela Geolocator": "nativeRecovering" in controller and "_cancelGeolocatorPipeline();" in controller,
++    "active guidance bloqueia tracker concorrente": "if (!_nativeGuidanceActive || _nativeTelemetryFallbackActive)" in controller,
++    "métrica idade enhanced": "enhancedAgeAvgMs" in embedded,
++    "métrica changePosition": "changePositionAvgMs" in embedded,
++    "métrica viewport": "viewportAvgMs" in embedded,
++    "métrica route line": "routeLineAvgMs" in embedded,
++    "métrica frames": "frames16=" in embedded and "frames33=" in embedded and "frames50=" in embedded,
++    "métrica memória": "memoryMb=" in embedded,
++    "métrica uploads Flutter": "uploadsSent=" in controller,
++    "Activity sem transição de puck": "latLngTransitionOptions" not in nav_activity and "bearingTransitionOptions" not in nav_activity,
++    "Free Drive sem transição de puck": "latLngTransitionOptions" not in free_activity and "bearingTransitionOptions" not in free_activity,
++    "Activity com vanishing": ".vanishingRouteLineEnabled(true)" in nav_activity,
++    "Activity registra indicador": "addOnIndicatorPositionChangedListener(routeLinePositionChangedListener)" in nav_activity,
++    "Activity remove indicador": "removeOnIndicatorPositionChangedListener" in nav_activity,
++    "rastro removido": "traveledTrailPoints" not in embedded and "traveledTrailRenderChunks" not in embedded,
++    "sem prediction normal": "scheduleSafeVisualPrediction" not in embedded and "predictionRunnable" not in embedded,
++    "sem displayLocation paralela": "var displayLocation" not in embedded,
++    "sem filtro bearing nativo adicional": "filteredVisualBearing" not in embedded,
++    "sem duração baseada em fix": "transitionBudget" not in embedded and "expectedEnhancedIntervalMillis" not in embedded,
++    "sem watchdog de corredor": "monitorRouteCorridor" not in embedded and "routeCorridorMissStartedAtMillis" not in embedded,
++    "sem reroute forçado no off-route": "forceNativeReroute" not in embedded,
++    "lifecycle unregister observers": embedded.count("unregister") >= 4,
++    "renderer cancelado no dispose": "officialRouteRenderer.cancel()" in embedded,
++    "style reload religa route line": "officialRouteRenderer.bindStyle(style" in embedded,
++    "fallback manual não é principal": "Nunca é o renderer principal" in embedded,
++}
++
++failed = [name for name, passed in checks.items() if not passed]
++if failed:
++    raise SystemExit("Falhas estruturais:\n- " + "\n- ".join(failed))
++
++for forbidden in (
++    "scheduleSafeVisualPrediction",
++    "predictionHorizon",
++    "lastPredictedLocation",
++    "filteredVisualBearing",
++    "expectedEnhancedIntervalMillis",
++    "transitionBudget",
++    "monitorRouteCorridor",
++    "traveledTrailPoints",
++    "traveledTrailRenderChunks",
++):
++    if forbidden in embedded:
++        raise SystemExit(f"Código proibido reapareceu no fluxo normal: {forbidden}")
++
++
++def validate_delimiters(source: str, label: str) -> None:
++    stack: list[tuple[str, int]] = []
++    pairs = {")": "(", "]": "[", "}": "{"}
++    state = "code"
++    quote = ""
++    triple = False
++    i = 0
++    while i < len(source):
++        ch = source[i]
++        nxt = source[i + 1] if i + 1 < len(source) else ""
++        if state == "code":
++            if ch == "/" and nxt == "/":
++                state = "line"
++                i += 2
++                continue
++            if ch == "/" and nxt == "*":
++                state = "block"
++                i += 2
++                continue
++            if ch in ("'", '"'):
++                quote = ch
++                triple = source[i : i + 3] == ch * 3
++                state = "string"
++                i += 3 if triple else 1
++                continue
++            if ch in "([{":
++                stack.append((ch, i))
++            elif ch in ")]}" :
++                if not stack or stack[-1][0] != pairs[ch]:
++                    raise SystemExit(f"Delimitador inválido em {label}: {ch}@{i}")
++                stack.pop()
++        elif state == "line":
++            if ch == "\n":
++                state = "code"
++        elif state == "block":
++            if ch == "*" and nxt == "/":
++                state = "code"
++                i += 2
++                continue
++        elif state == "string":
++            if ch == "\\":
++                i += 2
++                continue
++            if triple:
++                if source[i : i + 3] == quote * 3:
++                    state = "code"
++                    i += 3
++                    continue
++            elif ch == quote:
++                state = "code"
++        i += 1
++    if state not in ("code", "line"):
++        raise SystemExit(f"Comentário/string não encerrado em {label}: {state}")
++    if stack:
++        raise SystemExit(f"Delimitadores não fechados em {label}: {stack[-5:]}")
++
++
++for path in (EMBEDDED, RENDERER, NAV_ACTIVITY, FREE_ACTIVITY, CONTROLLER):
++    validate_delimiters(path.read_text(encoding="utf-8"), path.name)
++
++print(f"Hotfix 10.40.31 validado: {len(checks)} verificações estruturais aprovadas.")
